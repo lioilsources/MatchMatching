@@ -1,0 +1,247 @@
+# MatchMatching Lobby Protocol — v1
+
+Language-agnostic specification of the single-lobby P2P matchmaking model.
+Any app (Unity/C#, Flutter/Dart, native) that implements this document is
+wire-compatible with every other implementation on the same transport.
+
+Status: **v1 complete** (pending refinements from physical-device testing —
+see docs/TEST-MATRIX.md). The reference implementation is this repository;
+constants live in `lib/src/protocol/constants.dart` and MUST stay in sync
+with this document.
+
+## 1. Model
+
+- On one network there is at most **one lobby** (per `lobbyKey`, see §5).
+- Every node runs the same algorithm: **browse first; join what you find;
+  host only when you find nothing.**
+- Topology is a **star**: the host is authoritative for membership (roster)
+  and relays chat between members. Clients only ever talk to the host.
+- A lobby is identified by the **host's `instanceId`** (`lobbyId`).
+- `instanceId` is a UUIDv4 string generated fresh per app session.
+
+## 2. Constants
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `protocolVersion` | 1 | carried in beacon + hello + welcome; mismatch ⇒ reject/ignore |
+| `appId` | `MATCHMATCHING` | beacon filter |
+| `udpDiscoveryPort` | 47777 | UDP beacon port (LAN transport) |
+| `tcpSessionPort` | 47778 | preferred host TCP port; real port advertised in beacon |
+| `multicastGroup` | 239.47.77.77 | UDP multicast group (LAN transport) |
+| `mdnsServiceType` | `_matchmatching._tcp` | mDNS/Bonjour service type |
+| `nativeServiceType` | `matchmatching` | Multipeer/Nearby service id (≤15 chars, lowercase) |
+| `browseWindow` | 4000 ms desktop / 10000 ms mobile-LAN | how long to search before hosting |
+| `browseJitter` | +[0, 2000) ms | deterministic from own instanceId (e.g. FNV-1a hash % 2000) |
+| `discoveryGrace` | 250 ms | after first beacon seen, wait for concurrent beacons, then pick |
+| `connectAttemptTimeout` | 5000 ms | per-attempt watchdog |
+| `connectMaxAttempts` | 3 | then restart discovery |
+| `hostLossRediscoveryDelay` | 2000 ms | settle time before re-browsing |
+| `beaconInterval` | 500 ms | host beacon period (LAN) |
+| `beaconStaleAfter` | 3000 ms | browser forgets a lobby not re-announced |
+| `pingInterval` | 2000 ms | keepalive/RTT ping period |
+| `peerTimeout` | 6000 ms | no traffic from a peer ⇒ consider dead |
+| `handshakeTimeout` | 3000 ms | transport connected → hello/welcome deadline |
+| `maxFrameBytes` | 1 MiB | reject larger frames as corrupt |
+| `maxMembers` | 8 (default) | advertised in beacon |
+
+## 3. State machine
+
+Every node runs this machine. Every transition SHOULD be logged with a
+timestamp; retries and failures SHOULD be counted (that is the point of the
+playground).
+
+```
+IDLE
+ └─ start() → REQUESTING_PERMISSIONS
+REQUESTING_PERMISSIONS            (transport-specific OS permissions)
+ ├─ granted → BROWSING            (browse window starts only now)
+ └─ denied  → FAILED(permissions)
+BROWSING                          (timer = browseWindow + jitter)
+ ├─ first joinable lobby seen → wait discoveryGrace, then
+ │      CONNECTING(lobby with lexicographically smallest hostInstanceId)
+ │      (full lobbies and protocol-version mismatches are not joinable)
+ └─ window elapses, nothing joinable → HOSTING
+CONNECTING(target, attempt n ≤ connectMaxAttempts; watchdog per attempt)
+ │   Backends flagged keepBrowsingUntilConnected (iOS Multipeer) MUST NOT
+ │   stop browsing here — only after the session is Connected.
+ ├─ transport connected → HANDSHAKING
+ ├─ target lost mid-connect → retry immediately (n+1)
+ ├─ watchdog, n < max → CONNECTING(n+1)          [counter connectRetries]
+ └─ watchdog, n = max → BROWSING (fresh restart) [counter connectFailures]
+HANDSHAKING                       (send hello; timer = handshakeTimeout)
+ ├─ welcome (version ok) → IN_LOBBY_AS_CLIENT
+ ├─ reject / version mismatch → drop link → BROWSING [counter handshakeRejects]
+ └─ timeout / link dropped → BROWSING                [counter handshakeTimeouts]
+IN_LOBBY_AS_CLIENT                (ping loop; roster pushed by host)
+ ├─ host bye / disconnect / peerTimeout → REDISCOVERING [counter reconnects]
+ └─ stop() → send bye → IDLE
+REDISCOVERING                     (timer = hostLossRediscoveryDelay)
+ └─ elapses → BROWSING
+HOSTING                           (advertise + beacon; KEEP BROWSING)
+ ├─ inbound connection → expect hello within handshakeTimeout, else drop
+ ├─ valid hello → welcome + roster broadcast + refresh beacon count
+ ├─ hello with bad version / lobby full → reject + drop
+ ├─ member bye / disconnect / peerTimeout → roster broadcast + refresh beacon
+ ├─ rival host beacon seen AND own lobby empty AND rival joinable
+ │     AND myInstanceId > rivalInstanceId (ordinal string compare)
+ │     → stop advertising → CONNECTING(rival)   [counter splitBrainYields]
+ │   (smaller id, or lobby non-empty ⇒ keep hosting; the rival yields)
+ └─ stop() → bye to all → IDLE
+FAILED(reason)                    (terminal until user restarts)
+```
+
+Notes:
+- **Late-event immunity**: any timer/callback that fires after the state it
+  belonged to was left MUST be ignored (epoch/token pattern).
+- **Local-disconnect echo**: after a node disconnects a peer on purpose, the
+  transport's disconnect notification for that peer MUST NOT be treated as a
+  network failure (no extra retry).
+- A new transport connection to a peer voids any pending expectations from
+  its previous connection.
+
+## 4. Wire format
+
+Every message is one **UTF-8 JSON object** with a `"type"` field.
+
+- **Stream transports (TCP):** prefix each message with a 4-byte
+  **big-endian unsigned length** of the JSON payload. `[u32 len][payload]`.
+- **Message transports (UDP datagrams, Multipeer, Nearby):** send the raw
+  JSON bytes; the transport already preserves message boundaries.
+
+Rules:
+- Receivers MUST ignore unknown fields and MUST ignore unknown `type`s.
+- Malformed data MUST be logged and dropped, never crash the node.
+- Frames longer than `maxFrameBytes` mean a corrupt stream ⇒ drop the link.
+
+### 4.1 Beacon (discovery advertisement — not a session message)
+
+```json
+{"app":"MATCHMATCHING","v":1,
+ "hostInstanceId":"<uuid>","hostName":"alice",
+ "tcpPort":47778,"members":2,"maxMembers":8,
+ "lobbyKey":""}
+```
+Sent by the host every `beaconInterval` over UDP broadcast
+(255.255.255.255 **and** subnet-directed) + multicast `239.47.77.77`, and
+mirrored into the mDNS TXT record / native discovery info. `tcpPort` is 0
+for transports where it is meaningless. Receivers ignore beacons whose
+`app` or `v` don't match, and their **own** beacons (matching
+`hostInstanceId`), not filtering by IP — so several nodes on one machine
+can discover each other.
+
+### 4.2 Session messages
+
+| type | direction | fields |
+|---|---|---|
+| `hello` | client → host | `v`, `instanceId`, `displayName` |
+| `welcome` | host → client | `v`, `lobbyId`, `roster` |
+| `reject` | host → client | `reason` (`"protocol version mismatch"`, `"lobby full"`, …) |
+| `roster` | host → all | `roster` (on every membership change) |
+| `chat` | any → host → relayed to all others | `from`, `fromName`, `seq` (per-sender), `text`, `sentAtMs` |
+| `ping` | either | `nonce`, `t0Ms` (sender clock, ms) |
+| `pong` | reply | echoes `nonce`, `t0Ms` verbatim — RTT = now − t0 on sender, no clock sync needed |
+| `bye` | leaving node | `instanceId` |
+
+`roster` element: `{"instanceId":"…","displayName":"…","isHost":true}`.
+Host entry comes first by convention. Clients ping the host; the host pings
+every member. Any received message refreshes the peer's liveness deadline.
+
+## 5. Lobby isolation
+
+`lobbyKey` (string, empty = open lobby) is reserved in the beacon: browsers
+MUST ignore beacons whose `lobbyKey` differs from their own configured key.
+v1 implementations may hardcode `""`.
+
+## 6. Transport bindings
+
+### 6.1 LAN (shared Wi-Fi)
+- Discovery: UDP beacons per §4.1 **and** mDNS `_matchmatching._tcp`
+  (TXT: same fields as beacon) in parallel; first source to deliver wins,
+  all sources are logged.
+- Session: TCP to `hostInstanceId`'s advertised `tcpPort`, `TCP_NODELAY`,
+  length-prefixed frames per §4.
+- Android: hold a `MulticastLock` while listening. iOS: raw broadcast may
+  require the `com.apple.developer.networking.multicast` entitlement — mDNS
+  is the primary path there.
+
+### 6.2 iOS MultipeerConnectivity
+- Service type `matchmatching`.
+- Beacon fields travel in `discoveryInfo` as strings, keys:
+  `id` (hostInstanceId), `name`, `v`, `members`, `max`, `key` (optional).
+- peerId = `MCPeerID.displayName`, formed as `<displayName>#<instanceId
+  first 8 chars>` for uniqueness (≤63 chars).
+- Session: `MCSession(encryptionPreference: .required)`; the
+  `didReceiveCertificate` delegate MUST call `certificateHandler(true)`;
+  invitations are auto-accepted (`invitationHandler(true, session)`).
+- The invite is issued via the live `MCNearbyServiceBrowser`
+  (`invitePeer(_:to:withContext:timeout:)`, timeout 10 s) — therefore
+  browsing MUST NOT stop until the session state reaches `.connected`
+  (`keepBrowsingUntilConnected` capability).
+- `discoveryInfo` is immutable per advertiser: refresh = restart advertiser.
+- MCSession has no per-peer disconnect; a client leaving = full
+  `session.disconnect()`, a host cannot force-kick (eviction is roster-only).
+- Messages are sent whole with `.reliable`; no framing.
+
+### 6.3 Android Nearby Connections
+- Service id `matchmatching`, `Strategy.P2P_STAR`; auto-accept both sides
+  (`acceptConnection` in `onConnectionInitiated`).
+- The beacon travels compactly as the advertising *endpoint name* (size
+  limited): `MM|<v>|<hostInstanceId>|<members>|<maxMembers>|<hostName>`
+  (pipes in the name replaced by `/`). Receivers ignore endpoint names not
+  starting with `MM|`.
+- peerId = Nearby endpointId. Payloads via `Payload.fromBytes`, no framing.
+- Refresh member count = restart advertising with the new endpoint name.
+- Runtime permissions by API level: 33+ `BLUETOOTH_SCAN/ADVERTISE/CONNECT`
+  + `NEARBY_WIFI_DEVICES`; 31–32 the BLUETOOTH_* trio + `ACCESS_FINE_LOCATION`;
+  ≤30 `ACCESS_FINE_LOCATION`. Every step of the flow is logged.
+
+## 7. Platform permissions & entitlements checklist *(final at M4)*
+
+| Platform | Requirement |
+|---|---|
+| iOS | `NSLocalNetworkUsageDescription`; `NSBonjourServices` listing `_matchmatching._tcp` (+`_udp`); Bluetooth usage strings for Multipeer |
+| macOS | `com.apple.security.network.client` **and** `.server` in Debug **and Release** entitlements; macOS 15+ shows a local-network prompt |
+| Android | `INTERNET`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` (+ runtime `MulticastLock`); Nearby: `BLUETOOTH_SCAN/ADVERTISE/CONNECT` (API 31+, `neverForLocation`), `NEARBY_WIFI_DEVICES` (33+), `ACCESS_FINE_LOCATION` (≤32) |
+| Windows | first bind triggers the Defender firewall prompt — must be accepted |
+| Linux | none (mDNS needs a running avahi-daemon) |
+
+## 8. Test vectors
+
+Regenerate with `dart run tool/print_test_vectors.dart`.
+
+Beacon datagram (UDP payload, raw JSON bytes):
+```json
+{"app":"MATCHMATCHING","v":1,"hostInstanceId":"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee","hostName":"alice","tcpPort":47778,"members":2,"maxMembers":8}
+```
+(The LAN sender adds a transport-diagnostic `"via":"broadcast|directed|multicast"`
+field — receivers may use it to attribute the delivery path and must
+otherwise ignore it, per the unknown-field rule.)
+
+`hello` as sent over TCP — JSON payload:
+```json
+{"type":"hello","v":1,"instanceId":"bbbbbbbb-cccc-4ddd-8eee-ffffffffffff","displayName":"bob"}
+```
+
+`ping` framed for TCP (4-byte BE length `0x0000002e` = 46, then payload):
+```
+00 00 00 2e 7b 22 74 79 70 65 22 3a 22 70 69 6e 67 22 2c 22 6e 6f 6e
+63 65 22 3a 31 2c 22 74 30 4d 73 22 3a 31 37 30 30 30 30 30 30 30 30
+30 30 30 7d
+```
+payload = `{"type":"ping","nonce":1,"t0Ms":1700000000000}`
+
+Two-node happy-path transcript (A starts first and hosts, B joins):
+```
+A: BROWSING (4s + jitter) → nothing → HOSTING, beacons every 500 ms
+B: BROWSING → beacon of A → grace 250 ms → CONNECTING → TCP SYN :47778
+B→A hello        {"type":"hello","v":1,"instanceId":"<B>","displayName":"bob"}
+A→B welcome      {"type":"welcome","v":1,"lobbyId":"<A>","roster":[A,B]}
+A: beacon now members:2
+B→A ping / A→B pong (every 2 s, both directions host↔member)
+B→A bye → A: roster broadcast, beacon members:1
+```
+
+Nearby endpoint name for the beacon above:
+```
+MM|1|aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee|2|8|alice
+```
