@@ -189,13 +189,14 @@ can discover each other.
 
 | type | direction | fields |
 |---|---|---|
-| `hello` | client → host | `v`, `instanceId`, `displayName` |
+| `hello` | client → host | `v`, `instanceId`, `displayName`, `av` (optional, §5) |
 | `welcome` | host → client | `v`, `lobbyId`, `roster` |
 | `reject` | host → client | `reason` (`"protocol version mismatch"`, `"lobby full"`, …) |
 | `roster` | host → all | `roster` (on every membership change) |
 | `chat` | any → host → relayed to all others | `from`, `fromName`, `seq` (per-sender), `text`, `sentAtMs` |
 | `ping` | either | `nonce`, `t0Ms` (sender clock, ms) |
 | `pong` | reply | echoes `nonce`, `t0Ms` verbatim — RTT = now − t0 on sender, no clock sync needed |
+| `data` | host ↔ one member | `payload` (object, opaque to the lobby; never relayed) |
 | `bye` | leaving node | `instanceId` |
 
 `roster` element: `{"instanceId":"…","displayName":"…","isHost":true}`.
@@ -204,9 +205,23 @@ every member. Any received message refreshes the peer's liveness deadline.
 
 ## 5. Lobby isolation
 
-`lobbyKey` (string, empty = open lobby) is reserved in the beacon: browsers
-MUST ignore beacons whose `lobbyKey` differs from their own configured key.
-v1 implementations may hardcode `""`.
+`lobbyKey` (string, empty = open lobby) keeps apps and groups on one network
+apart: browsers MUST ignore beacons whose `lobbyKey` differs from their own.
+Every game sets its own key. mDNS TXT key: `key`.
+
+`av` (int, optional, 0 = not used) is the app's own message version, in the
+beacon and in `hello`. A browser SHOULD still list a lobby with another `av`
+so it can tell the user to update; the host MUST reject such a `hello` with
+`"app version mismatch"`.
+
+`locked` (bool, optional; mDNS TXT `locked=1`) means the game is running. The
+host rejects everyone except the members it had when it locked
+(`"game in progress"`), so a member who dropped out can find the lobby and
+come back. A `hello` with the `instanceId` of a current member replaces that
+member's old link.
+
+Bindings: LAN carries `av` and `locked`. Multipeer and Nearby do not carry
+them yet, and Nearby does not carry `lobbyKey` either.
 
 ## 6. Transport bindings
 

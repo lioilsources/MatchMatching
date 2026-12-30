@@ -29,6 +29,25 @@ stack and be wire-compatible. The device scenarios to record live in
 **[docs/TEST-MATRIX.md](docs/TEST-MATRIX.md)**, and the order to run them in
 (with the commands) in **[docs/RUNBOOK.md](docs/RUNBOOK.md)**.
 
+## Use it in a game
+
+The lobby itself is a Flutter package in `packages/match_matching_lobby`; this
+app is only its test bench.
+
+```yaml
+dependencies:
+  match_matching_lobby:
+    git:
+      url: https://github.com/lioilsources/MatchMatching.git
+      path: packages/match_matching_lobby
+      ref: v0.1.0
+```
+
+`LobbyOrchestrator(lobbyKey: 'mygame', appVersion: 1, …)`, then `startHosting()`
+or `startJoining()` + `joinLobby(id)`, `sendAppData()` / `appData` for game
+messages and `lock()` when the game starts. The app declares the platform
+permissions (docs/PROTOCOL.md §7).
+
 ## Transports
 
 | Backend | Platforms | Discovery | Needs router? |
@@ -40,7 +59,7 @@ stack and be wire-compatible. The device scenarios to record live in
 
 All matchmaking logic (election, split-brain tie-break, retries, reconnect,
 handshake, roster, RTT) lives in one transport-agnostic Dart state machine
-(`lib/src/orchestrator/lobby_orchestrator.dart`). The native layers are dumb
+(`packages/match_matching_lobby/lib/src/orchestrator/lobby_orchestrator.dart`). The native layers are dumb
 pipes — every Swift/Kotlin callback is forwarded raw and logged under
 `NATIVE` before interpretation.
 
@@ -57,7 +76,8 @@ regression fixtures.
 ## Test
 
 ```sh
-flutter test                            # 153 unit tests (state machine under
+(cd packages/match_matching_lobby && flutter test)
+                                        # unit tests (state machine under
                                         # fake time, protocol, capacity,
                                         # fuzzing, sockets)
 dart run tool/multi_node_test.dart      # spawns real OS processes: convergence,

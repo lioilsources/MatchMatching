@@ -20,12 +20,12 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:match_matching/src/backend/lan/lan_backend.dart';
-import 'package:match_matching/src/core/identity.dart';
-import 'package:match_matching/src/core/log/log_bus.dart';
-import 'package:match_matching/src/orchestrator/lobby_orchestrator.dart';
-import 'package:match_matching/src/orchestrator/lobby_state.dart';
-import 'package:match_matching/src/protocol/constants.dart';
+import 'package:match_matching_lobby/src/backend/lan/lan_backend.dart';
+import 'package:match_matching_lobby/src/core/identity.dart';
+import 'package:match_matching_lobby/src/core/log/log_bus.dart';
+import 'package:match_matching_lobby/src/orchestrator/lobby_orchestrator.dart';
+import 'package:match_matching_lobby/src/orchestrator/lobby_state.dart';
+import 'package:match_matching_lobby/src/protocol/constants.dart';
 
 void emit(Map<String, dynamic> json) => stdout.writeln(jsonEncode(json));
 

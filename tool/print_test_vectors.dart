@@ -3,9 +3,9 @@ library;
 
 // ignore_for_file: avoid_print
 import 'dart:convert';
-import 'package:match_matching/src/protocol/framing.dart';
-import 'package:match_matching/src/protocol/messages.dart';
-import 'package:match_matching/src/protocol/beacon.dart';
+import 'package:match_matching_lobby/src/protocol/framing.dart';
+import 'package:match_matching_lobby/src/protocol/messages.dart';
+import 'package:match_matching_lobby/src/protocol/beacon.dart';
 
 String hex(List<int> b) => b.map((x) => x.toRadixString(16).padLeft(2, '0')).join(' ');
 
