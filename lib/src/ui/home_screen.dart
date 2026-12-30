@@ -5,8 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../orchestrator/lobby_orchestrator.dart';
-import '../orchestrator/lobby_state.dart';
+import 'package:match_matching_lobby/src/orchestrator/lobby_orchestrator.dart';
+import 'package:match_matching_lobby/src/orchestrator/lobby_state.dart';
 import 'counters_panel.dart';
 import 'lobby_panel.dart';
 import 'log_panel.dart';

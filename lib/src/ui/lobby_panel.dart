@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../orchestrator/lobby_orchestrator.dart';
-import '../orchestrator/lobby_state.dart';
+import 'package:match_matching_lobby/src/orchestrator/lobby_orchestrator.dart';
+import 'package:match_matching_lobby/src/orchestrator/lobby_state.dart';
 
 /// Roster (with per-peer RTT) + chat while in a lobby; the joinable host
 /// list while SELECTING (manual join mode).

@@ -1,0 +1,19 @@
+name: match_matching_lobby
+description: "P2P lobby for local multiplayer: discovery, host and join, roster, app messages. No server, no accounts."
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.11.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+  clock: ^1.1.2
+  bonsoir: ^7.1.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  fake_async: ^1.3.3

@@ -1,15 +1,15 @@
 import 'dart:io';
 
-import '../backend/lan/bonsoir_mdns.dart';
-import '../backend/lan/lan_backend.dart';
-import '../backend/lobby_backend.dart';
-import '../backend/loopback_backend.dart';
-import '../backend/multipeer/multipeer_backend.dart';
-import '../backend/nearby/nearby_backend.dart';
-import '../core/identity.dart';
-import '../core/log/log_bus.dart';
-import '../orchestrator/lobby_orchestrator.dart';
-import '../protocol/constants.dart';
+import 'package:match_matching_lobby/src/backend/lan/bonsoir_mdns.dart';
+import 'package:match_matching_lobby/src/backend/lan/lan_backend.dart';
+import 'package:match_matching_lobby/src/backend/lobby_backend.dart';
+import 'package:match_matching_lobby/src/backend/loopback_backend.dart';
+import 'package:match_matching_lobby/src/backend/multipeer/multipeer_backend.dart';
+import 'package:match_matching_lobby/src/backend/nearby/nearby_backend.dart';
+import 'package:match_matching_lobby/src/core/identity.dart';
+import 'package:match_matching_lobby/src/core/log/log_bus.dart';
+import 'package:match_matching_lobby/src/orchestrator/lobby_orchestrator.dart';
+import 'package:match_matching_lobby/src/protocol/constants.dart';
 
 /// One selectable transport in the home-screen picker. M1/M2/M3 append
 /// entries here as backends land.

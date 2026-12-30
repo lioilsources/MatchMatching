@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../core/log/counters.dart';
+import 'package:match_matching_lobby/src/core/log/counters.dart';
 
 /// Live dashboard of retry/failure/traffic counters and per-peer RTT stats.
 class CountersPanel extends StatefulWidget {

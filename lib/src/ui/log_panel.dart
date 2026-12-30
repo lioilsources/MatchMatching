@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../core/log/log_bus.dart';
-import '../core/log/log_entry.dart';
+import 'package:match_matching_lobby/src/core/log/log_bus.dart';
+import 'package:match_matching_lobby/src/core/log/log_entry.dart';
 
 /// Filterable, following log view — the playground's main debugging surface.
 class LogPanel extends StatefulWidget {
