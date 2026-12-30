@@ -11,9 +11,17 @@ with this document.
 
 ## 1. Model
 
-- On one network there is at most **one lobby** (per `lobbyKey`, see §5).
-- Every node runs the same algorithm: **browse first; join what you find;
-  host only when you find nothing.**
+A node starts in one of two modes. The wire format (§4) is identical in
+both — modes are purely local policy and interoperate freely.
+
+- **Auto mode** (the default): on one network there is at most **one
+  lobby** (per `lobbyKey`, see §5). Every node runs the same algorithm:
+  **browse first; join what you find; host only when you find nothing.**
+- **Manual mode** (§3.1): the user explicitly hosts or explicitly joins.
+  Several manual hosts on one network is a valid steady state; a joining
+  node shows the **list of every visible host** and connects only to the
+  one the user picks. (The one-lobby invariant holds among auto nodes
+  only.)
 - Topology is a **star**: the host is authoritative for membership (roster)
   and relays chat between members. Clients only ever talk to the host.
 - A lobby is identified by the **host's `instanceId`** (`lobbyId`).
@@ -42,7 +50,14 @@ with this document.
 | `peerTimeout` | 6000 ms | no traffic from a peer ⇒ consider dead |
 | `handshakeTimeout` | 3000 ms | transport connected → hello/welcome deadline |
 | `maxFrameBytes` | 1 MiB | reject larger frames as corrupt |
-| `maxMembers` | 8 (default) | advertised in beacon |
+| `maxMembers` | 8 (default) | whole lobby **including the host**; advertised in beacon |
+| `advertiseRefreshDebounce` | 750 ms | coalesce member-count refreshes where re-advertising is disruptive (§6.2) |
+
+`maxMembers` counts the host: 8 means one host and seven clients. A
+transport MAY impose a lower ceiling of its own (§6.2: MultipeerConnectivity
+holds 8 peers including the local one); the effective capacity is the
+minimum of the two, and it is that value — not the wish — that the beacon
+advertises.
 
 ## 3. State machine
 
@@ -90,6 +105,32 @@ HOSTING                           (advertise + beacon; KEEP BROWSING)
 FAILED(reason)                    (terminal until user restarts)
 ```
 
+### 3.1 Manual mode (host list)
+
+Same wire protocol, different entry points and fallbacks. Auto and manual
+nodes interoperate: an auto node may join a manual host and vice versa.
+
+```
+MANUAL HOST
+ └─ startHosting() → REQUESTING_PERMISSIONS → HOSTING
+    Exactly the HOSTING behavior of §3, except the node MUST NOT browse
+    and MUST NOT yield to a rival host — concurrent lobbies are the
+    point of manual mode. (No splitBrainYields, no hostElections count.)
+SELECTING                         (manual join; browse with NO deadline)
+ └─ startJoining() → REQUESTING_PERMISSIONS → SELECTING
+ ├─ beacon seen / refreshed / stale → update the visible-host list only;
+ │     the node NEVER auto-connects and NEVER falls back to hosting
+ ├─ user picks a visible, non-full lobby → CONNECTING(picked)
+ └─ stop() → IDLE
+```
+
+Manual-join fallbacks: everywhere §3 sends an auto node back to BROWSING
+(connect give-up, handshake reject/timeout), a manual-join node returns to
+**SELECTING**; host loss goes through REDISCOVERING to SELECTING. The
+visible-host list SHOULD show full lobbies (marked, not joinable), expire
+entries per `beaconStaleAfter`, and sort stably (hostName, then
+hostInstanceId).
+
 Notes:
 - **Late-event immunity**: any timer/callback that fires after the state it
   belonged to was left MUST be ignored (epoch/token pattern).
@@ -98,6 +139,21 @@ Notes:
   network failure (no extra retry).
 - A new transport connection to a peer voids any pending expectations from
   its previous connection.
+
+### 3.2 Capacity
+
+- The host accepts a `hello` only while `members < capacity`; otherwise it
+  answers `reject` with reason `"lobby full"` and drops the peer.
+- A full host normally **keeps advertising** (with `members == maxMembers`)
+  so browsers can list the lobby as full but unjoinable.
+- Exception, and the reason capacity is a protocol concern at all: on a
+  transport where the host **cannot disconnect one peer** (§6.2), a rejected
+  latecomer keeps whatever transport slot it took. A host on such a
+  transport MUST stop advertising while full, and resume when a seat frees.
+- Where a host cannot cut a peer, eviction (timeout, full, version mismatch)
+  is: send `bye`, drop from the roster, broadcast the new roster. The peer
+  leaves on its own; the transport link may linger until it does. The host
+  MUST NOT treat that lingering link's eventual disconnect as its own doing.
 
 ## 4. Wire format
 
@@ -163,6 +219,17 @@ v1 implementations may hardcode `""`.
 - Android: hold a `MulticastLock` while listening. iOS: raw broadcast may
   require the `com.apple.developer.networking.multicast` entitlement — mDNS
   is the primary path there.
+- The beacon goes out on four paths every interval: `127.0.0.1` (other nodes
+  on this machine), `255.255.255.255`, the /24-directed broadcast, and the
+  multicast group. Each datagram carries `"via"` naming its path so the
+  receiver can record which one actually delivered.
+- **Each path MUST own its socket.** A send that fails (a VPN owning a second
+  default route makes limited broadcast and multicast unroutable — macOS
+  `EHOSTUNREACH`) leaves that socket unwritable for good in some stacks,
+  every later send returning 0 with no error raised. Sharing one socket
+  therefore silences the paths that *do* work, and the host emits a single
+  beacon for its whole lifetime. Implementations SHOULD also re-open a
+  failing path's socket periodically so a path that was merely down recovers.
 
 ### 6.2 iOS MultipeerConnectivity
 - Service type `matchmatching`.
@@ -177,9 +244,18 @@ v1 implementations may hardcode `""`.
   (`invitePeer(_:to:withContext:timeout:)`, timeout 10 s) — therefore
   browsing MUST NOT stop until the session state reaches `.connected`
   (`keepBrowsingUntilConnected` capability).
-- `discoveryInfo` is immutable per advertiser: refresh = restart advertiser.
+- `discoveryInfo` is immutable per advertiser: refresh = restart advertiser,
+  which browsers see as lost+found and which can kill an invitation already
+  in flight — refreshes SHOULD be coalesced (`advertiseRefreshDebounce`).
+- **`kMCSessionMaximumNumberOfPeers` is 8 including the local peer**, so an
+  Apple local-coop lobby is at most a host plus 7 clients. Nine nodes do not
+  fit one MCSession — that shape needs the LAN transport (and a router).
 - MCSession has no per-peer disconnect; a client leaving = full
-  `session.disconnect()`, a host cannot force-kick (eviction is roster-only).
+  `session.disconnect()`, a host cannot force-kick (eviction is roster-only
+  plus a `bye`, per §3.2). Consequently a host MUST stop advertising while
+  full, and the advertiser SHOULD decline invitations once the session is at
+  the framework ceiling — an accepted-then-rejected peer would occupy a slot
+  nobody can free.
 - Messages are sent whole with `.reliable`; no framing.
 
 ### 6.3 Android Nearby Connections
@@ -200,6 +276,7 @@ v1 implementations may hardcode `""`.
 | Platform | Requirement |
 |---|---|
 | iOS | `NSLocalNetworkUsageDescription`; `NSBonjourServices` listing `_matchmatching._tcp` (+`_udp`); Bluetooth usage strings for Multipeer |
+| iOS (Multipeer) | no entitlement needed for AWDL/BT; the local-network prompt still fires on first advertise/browse and has no query API |
 | macOS | `com.apple.security.network.client` **and** `.server` in Debug **and Release** entitlements; macOS 15+ shows a local-network prompt |
 | Android | `INTERNET`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` (+ runtime `MulticastLock`); Nearby: `BLUETOOTH_SCAN/ADVERTISE/CONNECT` (API 31+, `neverForLocation`), `NEARBY_WIFI_DEVICES` (33+), `ACCESS_FINE_LOCATION` (≤32) |
 | Windows | first bind triggers the Defender firewall prompt — must be accepted |

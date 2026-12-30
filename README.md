@@ -5,15 +5,29 @@ with **extensive on-screen logging** (timestamps, state transitions, retry &
 failure counters, per-peer RTT) — built for debugging on physical devices
 without a console.
 
-**The model:** one lobby per network. Every node browses first; the first
-node that finds nothing becomes the host and waits; everyone who starts
-later discovers the lobby and joins automatically. Members chat/ping in
-real time through the host (star topology).
+**Two models:**
+
+- **Auto** — one lobby per network. Every node browses first; the first
+  node that finds nothing becomes the host and waits; everyone who starts
+  later discovers the lobby and joins automatically.
+- **Manual** — the user presses **Host** (several hosts may run at once)
+  or **Join**, which shows a live list of every host on the network to
+  pick from (the Kiran-style local-coop flow, generalized past two
+  players).
+
+Either way, members chat/ping in real time through the host (star
+topology), and both modes are wire-compatible with each other.
+
+A lobby holds `maxMembers` nodes **including the host** (default 8), and a
+transport may lower that: Multipeer's `kMCSessionMaximumNumberOfPeers` is 8
+counting the local peer, so an Apple local-coop lobby is a host plus seven
+clients — the state chip shows the capacity actually in force.
 
 The language-agnostic protocol lives in **[docs/PROTOCOL.md](docs/PROTOCOL.md)**
 — any other app (Unity/C#, Flutter, native) can implement it in its own
-stack and be wire-compatible. The manual device checklist is in
-**[docs/TEST-MATRIX.md](docs/TEST-MATRIX.md)**.
+stack and be wire-compatible. The device scenarios to record live in
+**[docs/TEST-MATRIX.md](docs/TEST-MATRIX.md)**, and the order to run them in
+(with the commands) in **[docs/RUNBOOK.md](docs/RUNBOOK.md)**.
 
 ## Transports
 
@@ -21,7 +35,7 @@ stack and be wire-compatible. The manual device checklist is in
 |---|---|---|---|
 | **Multipeer** | iOS | MultipeerConnectivity (AWDL/BT) | no |
 | **Nearby** | Android | Nearby Connections, P2P_STAR (BT/Wi-Fi Direct) | no |
-| **LAN** | all 5 | UDP broadcast + multicast **and** mDNS in parallel — the log shows which path actually delivered | same network |
+| **LAN** | all 5 | UDP loopback + broadcast + multicast **and** mDNS in parallel — the log shows which path actually delivered | same network |
 | **Loopback** | all | in-process hub (`+ bot` button spawns extra nodes) | – |
 
 All matchmaking logic (election, split-brain tie-break, retries, reconnect,
@@ -43,12 +57,17 @@ regression fixtures.
 ## Test
 
 ```sh
-flutter test                            # 124 unit tests (state machine under
-                                        # fake time, protocol, fuzzing, sockets)
+flutter test                            # 153 unit tests (state machine under
+                                        # fake time, protocol, capacity,
+                                        # fuzzing, sockets)
 dart run tool/multi_node_test.dart      # spawns real OS processes: convergence,
                                         # chat relay, host-kill re-election,
-                                        # 20x simultaneous start (--quick: 3x)
-dart run tool/lan_node.dart --name x    # one headless LAN node (JSON-lines IO)
+                                        # manual host-list join + host-loss
+                                        # fallback, a full 8-node lobby with
+                                        # one client too many, 20x simultaneous
+                                        # start (--quick: 3x, --only <name>)
+dart run tool/lan_node.dart --name x --mode auto|host|join [--max-members 8]
+                                        # one headless LAN node (JSON-lines IO)
 ```
 
 What still needs physical devices: the Multipeer/Nearby native pipes, OS

@@ -39,6 +39,20 @@ class LobbyBrowsing extends LobbyState {
   String get label => 'BROWSING';
 }
 
+/// Manual-join mode: browsing with no deadline, showing every visible host.
+/// Nothing happens until the user picks one (joinLobby) — this node never
+/// auto-connects and never falls back to hosting.
+class LobbySelecting extends LobbyState {
+  const LobbySelecting({required this.lobbies});
+
+  /// Every lobby currently visible (including full ones, which are shown
+  /// but not joinable), sorted by host name then id for a stable list.
+  final List<DiscoveredLobby> lobbies;
+
+  @override
+  String get label => 'SELECTING';
+}
+
 class LobbyConnecting extends LobbyState {
   const LobbyConnecting({required this.target, required this.attempt});
 

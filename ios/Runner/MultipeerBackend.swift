@@ -256,6 +256,19 @@ extension MultipeerBackend: MCNearbyServiceAdvertiserDelegate {
                          withContext context: Data?,
                          invitationHandler: @escaping (Bool, MCSession?) -> Void) {
     knownPeers[peerID.displayName] = peerID
+    // The one decision this pipe is allowed to make, because it is the
+    // framework's own hard limit and not lobby policy: a session holds at
+    // most kMCSessionMaximumNumberOfPeers (8) peers *including* us. Accepting
+    // a ninth would fail deeper in MC, after Dart already counted it in.
+    let connected = session?.connectedPeers.count ?? 0
+    if connected + 1 >= kMCSessionMaximumNumberOfPeers {
+      emit(["event": "native",
+            "text": "MC invitation from \(peerID.displayName) — declined, "
+                  + "session at capacity (\(connected + 1)/"
+                  + "\(kMCSessionMaximumNumberOfPeers))"])
+      invitationHandler(false, nil)
+      return
+    }
     emit(["event": "native",
           "text": "MC invitation from \(peerID.displayName) — auto-accepting"])
     invitationHandler(true, session)

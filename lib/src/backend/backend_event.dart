@@ -5,6 +5,9 @@ import '../protocol/beacon.dart';
 /// Which discovery path produced a PeerFound — the playground's headline
 /// measurement is which of these actually works on which platform.
 enum DiscoverySource {
+  /// Same machine (127.0.0.1) — several app instances or headless nodes on
+  /// one box find each other with no radio involved.
+  udpLoopback('udp-loopback'),
   udpBroadcast('udp-broadcast'),
   udpMulticast('udp-multicast'),
   mdns('mdns'),
