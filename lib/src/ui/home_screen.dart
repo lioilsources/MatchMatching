@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../orchestrator/lobby_orchestrator.dart';
 import '../orchestrator/lobby_state.dart';
 import 'counters_panel.dart';
 import 'lobby_panel.dart';
@@ -36,7 +37,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   bool get _running => _node != null;
 
-  Future<void> _start() async {
+  Future<void> _start(LobbyMode mode) async {
     final node = PlaygroundNode(
       displayName: _nameController.text.trim().isEmpty
           ? 'anon'
@@ -47,7 +48,11 @@ class _HomeScreenState extends State<HomeScreen> {
     _stateSub = node.orchestrator.states.listen((_) {
       if (mounted) setState(() {});
     });
-    await node.orchestrator.start();
+    await switch (mode) {
+      LobbyMode.auto => node.orchestrator.start(),
+      LobbyMode.host => node.orchestrator.startHosting(),
+      LobbyMode.join => node.orchestrator.startJoining(),
+    };
   }
 
   Future<void> _stop() async {
@@ -69,8 +74,9 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// Loopback only: spawn an extra in-process node that shares the primary
-  /// node's LogBus (prefixed), so the whole election is visible on one screen.
-  Future<void> _addBot() async {
+  /// node's LogBus (prefixed), so the whole election is visible on one
+  /// screen. Host-mode bots populate the Join list with extra lobbies.
+  Future<void> _addBot(LobbyMode mode) async {
     final node = _node;
     if (node == null) return;
     final bot = PlaygroundNode(
@@ -80,12 +86,31 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     _bots.add(bot);
     setState(() {});
-    await bot.orchestrator.start();
+    await (mode == LobbyMode.host
+        ? bot.orchestrator.startHosting()
+        : bot.orchestrator.start());
+  }
+
+  /// Hosting shows members against the lobby's real capacity — which the
+  /// transport can cap below what was asked for (Multipeer holds 8 peers
+  /// including the host).
+  String _stateLabel(LobbyState state, PlaygroundNode? node) {
+    if (state is LobbyFailed) return '${state.label}: ${state.reason}';
+    if (state is LobbySelecting) {
+      return '${state.label} · ${state.lobbies.length} hosts';
+    }
+    if (state is LobbyHostingState && node != null) {
+      return '${state.label} · ${state.roster.length}/'
+          '${node.orchestrator.capacity} members';
+    }
+    if (state.roster.isEmpty) return state.label;
+    return '${state.label} · ${state.roster.length} members';
   }
 
   Color _stateColor(LobbyState state) => switch (state) {
         LobbyHostingState() => Colors.amber.shade700,
         LobbyClientState() => Colors.green.shade700,
+        LobbySelecting() => Colors.teal.shade700,
         LobbyFailed() => Colors.red.shade700,
         LobbyIdle() => Colors.grey.shade700,
         _ => Colors.blueGrey.shade700,
@@ -185,21 +210,46 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-              child: Row(
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  FilledButton.icon(
-                    onPressed: _running ? _stop : _start,
-                    icon: Icon(_running ? Icons.stop : Icons.play_arrow),
-                    label: Text(_running ? 'Stop' : 'Start'),
-                  ),
-                  const SizedBox(width: 8),
-                  if (_running && _choice.id == 'loopback')
+                  if (_running)
+                    FilledButton.icon(
+                      onPressed: _stop,
+                      icon: const Icon(Icons.stop),
+                      label: const Text('Stop'),
+                    )
+                  else ...[
+                    FilledButton.icon(
+                      onPressed: () => _start(LobbyMode.auto),
+                      icon: const Icon(Icons.play_arrow),
+                      label: const Text('Auto'),
+                    ),
                     OutlinedButton.icon(
-                      onPressed: _addBot,
+                      onPressed: () => _start(LobbyMode.host),
+                      icon: const Icon(Icons.router),
+                      label: const Text('Host'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _start(LobbyMode.join),
+                      icon: const Icon(Icons.travel_explore),
+                      label: const Text('Join'),
+                    ),
+                  ],
+                  if (_running && _choice.id == 'loopback') ...[
+                    OutlinedButton.icon(
+                      onPressed: () => _addBot(LobbyMode.auto),
                       icon: const Icon(Icons.smart_toy),
                       label: Text('+ bot (${_bots.length})'),
                     ),
-                  const Spacer(),
+                    OutlinedButton.icon(
+                      onPressed: () => _addBot(LobbyMode.host),
+                      icon: const Icon(Icons.router),
+                      label: const Text('+ host bot'),
+                    ),
+                  ],
                   Container(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 10, vertical: 6),
@@ -208,11 +258,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
-                      state is LobbyFailed
-                          ? '${state.label}: ${state.reason}'
-                          : state.roster.isEmpty
-                              ? state.label
-                              : '${state.label} · ${state.roster.length} members',
+                      _stateLabel(state, node),
                       style: const TextStyle(
                           fontSize: 12, fontWeight: FontWeight.bold),
                     ),

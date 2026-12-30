@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../orchestrator/lobby_orchestrator.dart';
+import '../orchestrator/lobby_state.dart';
 
-/// Roster (with per-peer RTT) + chat. Only meaningful while in a lobby.
+/// Roster (with per-peer RTT) + chat while in a lobby; the joinable host
+/// list while SELECTING (manual join mode).
 class LobbyPanel extends StatefulWidget {
   const LobbyPanel({super.key, required this.orchestrator});
 
@@ -47,6 +49,47 @@ class _LobbyPanelState extends State<LobbyPanel> {
     _chatController.clear();
   }
 
+  Widget _hostList(BuildContext context, LobbySelecting state) {
+    if (state.lobbies.isEmpty) {
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            CircularProgressIndicator(),
+            SizedBox(height: 12),
+            Text('Searching for hosts…'),
+          ],
+        ),
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.all(8),
+      children: [
+        for (final lobby in state.lobbies)
+          Card(
+            child: ListTile(
+              dense: true,
+              leading: const Icon(Icons.router),
+              title: Text(lobby.beacon.hostName),
+              subtitle: Text(
+                '${lobby.hostInstanceId.substring(0, 8)}'
+                '  ·  ${lobby.beacon.members}/${lobby.beacon.maxMembers}'
+                '  ·  via ${lobby.sources.map((s) => s.label).join('+')}',
+                style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+              ),
+              trailing: FilledButton(
+                onPressed: lobby.beacon.isFull
+                    ? null
+                    : () =>
+                        widget.orchestrator.joinLobby(lobby.hostInstanceId),
+                child: Text(lobby.beacon.isFull ? 'Full' : 'Join'),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final orchestrator = widget.orchestrator;
@@ -54,6 +97,10 @@ class _LobbyPanelState extends State<LobbyPanel> {
     final roster = state.roster;
     final rtt = orchestrator.counters.rttByPeer;
     final chat = orchestrator.chat.entries;
+
+    if (state is LobbySelecting) {
+      return _hostList(context, state);
+    }
 
     if (!orchestrator.inLobby) {
       return Center(

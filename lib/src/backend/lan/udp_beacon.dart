@@ -12,12 +12,54 @@ import '../../protocol/constants.dart';
 import '../backend_event.dart';
 import 'network_info.dart';
 
+/// One delivery path of the beacon, with a socket of its own.
+///
+/// The per-path socket is not a luxury: when a send fails (a VPN's extra
+/// default route makes 255.255.255.255 and multicast unroutable — macOS
+/// errno 65 "No route to host"), dart:io leaves that socket permanently
+/// unwritable, every later `send` returning 0. Sharing one socket across
+/// paths therefore silences the *working* paths too, and the host emits
+/// exactly one beacon in its whole lifetime. One socket per path contains
+/// the damage; [_rebind] gives a path a fresh socket so it can come back
+/// when the network does.
+class BeaconPath {
+  BeaconPath(this.via, this.target);
+
+  /// Tag carried in the datagram so receivers log which path delivered.
+  final String via;
+  final InternetAddress target;
+
+  RawDatagramSocket? socket;
+  int consecutiveFailures = 0;
+
+  /// False after a failed send, until one succeeds again — transitions are
+  /// logged once instead of every 500 ms.
+  bool delivering = true;
+  bool rebinding = false;
+
+  @override
+  String toString() => '$via -> ${target.address}';
+}
+
+typedef SendSocketFactory = Future<RawDatagramSocket> Function(String via);
+
+Future<RawDatagramSocket> _openSendSocket(String via) async {
+  final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+  socket.broadcastEnabled = true;
+  socket.multicastHops = 1;
+  // Draining the socket keeps dart:io's write events flowing and surfaces
+  // send errors instead of swallowing them into an unwritable socket.
+  socket.listen((_) {}, onError: (Object _) {});
+  return socket;
+}
+
 /// UDP side of LAN discovery: the host sprays the beacon every
-/// [LobbyTimings.beaconInterval] to three destinations for maximum reach
+/// [LobbyTimings.beaconInterval] down every path at once for maximum reach
 /// (doodlebugs + Kiran lessons):
-///   1. limited broadcast 255.255.255.255,
-///   2. /24-directed broadcast (dart:io exposes no netmask),
-///   3. multicast 239.47.77.77.
+///   1. loopback 127.0.0.1 — other nodes on this machine, radio-independent,
+///   2. limited broadcast 255.255.255.255,
+///   3. /24-directed broadcast (dart:io exposes no netmask),
+///   4. multicast 239.47.77.77.
 /// Each datagram carries a `via` tag so receivers can log *which* path
 /// actually delivered — that measurement is the playground's purpose.
 class UdpBeacon {
@@ -25,13 +67,18 @@ class UdpBeacon {
     required this.log,
     this.timings = const LobbyTimings(),
     this.port = ProtocolConstants.udpDiscoveryPort,
+    this.openSendSocket = _openSendSocket,
   });
 
   final LogBus log;
   final LobbyTimings timings;
   final int port;
 
-  RawDatagramSocket? _sendSocket;
+  /// Injectable so tests can hand a path a dead socket (see
+  /// test/lan/udp_beacon_test.dart).
+  final SendSocketFactory openSendSocket;
+
+  final List<BeaconPath> _paths = [];
   RawDatagramSocket? _listenSocket;
   Timer? _sendTimer;
   Timer? _pruneTimer;
@@ -56,36 +103,102 @@ class UdpBeacon {
           primaryLocalIpv4}) async {
     _beacon = beacon;
     if (_sendTimer != null) return; // beacon updated in place
-    _sendSocket ??=
-        await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
-    _sendSocket!.broadcastEnabled = true;
     _localIp = await resolveLocalIp();
+    await _openPaths();
     log.discovery('UDP beacon every ${timings.beaconInterval.inMilliseconds} '
-        'ms to :$port (local ip: ${_localIp?.address ?? 'unknown'})');
+        'ms to :$port via ${_paths.join(', ')} '
+        '(local ip: ${_localIp?.address ?? 'unknown'})');
     _sendTimer = Timer.periodic(timings.beaconInterval, (_) => _sendOnce());
     _sendOnce();
   }
 
+  Future<void> _openPaths() async {
+    final wanted = <BeaconPath>[
+      BeaconPath('loopback', InternetAddress.loopbackIPv4),
+      BeaconPath('broadcast', InternetAddress('255.255.255.255')),
+      if (_localIp != null)
+        BeaconPath('directed', directedBroadcastFor(_localIp!)),
+      BeaconPath('multicast', InternetAddress(ProtocolConstants.multicastGroup)),
+    ];
+    for (final path in wanted) {
+      try {
+        path.socket = await openSendSocket(path.via);
+        _paths.add(path);
+      } catch (e) {
+        log.warn(LogCategory.discovery, 'beacon path $path unavailable: $e');
+      }
+    }
+  }
+
   void _sendOnce() {
     final beacon = _beacon;
-    final socket = _sendSocket;
-    if (beacon == null || socket == null) return;
-    final targets = <(InternetAddress, String)>[
-      (InternetAddress('255.255.255.255'), 'broadcast'),
-      if (_localIp != null)
-        (directedBroadcastFor(_localIp!), 'directed'),
-      (InternetAddress(ProtocolConstants.multicastGroup), 'multicast'),
-    ];
-    for (final (address, via) in targets) {
+    if (beacon == null) return;
+    for (final path in _paths) {
+      final socket = path.socket;
+      if (socket == null) continue; // being rebound
+      var sent = 0;
       try {
         final payload = utf8.encode(
-            jsonEncode(beacon.toJson()..['via'] = via));
-        final sent = socket.send(payload, address, port);
-        if (sent > 0) log.counters.inc(CounterNames.beaconsSent);
+            jsonEncode(beacon.toJson()..['via'] = path.via));
+        sent = socket.send(payload, path.target, port);
       } catch (e) {
         // Some networks refuse some paths (e.g. multicast) — that's data.
-        log.warn(LogCategory.discovery, 'beacon via $via failed: $e');
+        log.warn(LogCategory.discovery, 'beacon via ${path.via} threw: $e');
       }
+      if (sent > 0) {
+        log.counters.inc(CounterNames.beaconsSent);
+        log.counters.inc('${CounterNames.beaconsSentVia}${path.via}');
+        if (!path.delivering) {
+          log.discovery('beacon path $path is delivering again');
+          path.delivering = true;
+        }
+        path.consecutiveFailures = 0;
+        continue;
+      }
+      _onPathFailure(path);
+    }
+  }
+
+  /// A path whose send returned 0 keeps a dead socket forever (see
+  /// [BeaconPath]) — log the transition once, then hand it a fresh socket
+  /// every so often so a path that was merely down comes back on its own.
+  void _onPathFailure(BeaconPath path) {
+    path.consecutiveFailures++;
+    if (path.delivering) {
+      path.delivering = false;
+      log.counters.inc(CounterNames.beaconPathFailures);
+      log.warn(
+          LogCategory.discovery,
+          'beacon path $path stopped delivering (send returned 0 — no route? '
+          'VPN default route and AP isolation both do this); other paths '
+          'continue');
+    }
+    if (path.consecutiveFailures % _rebindEveryFailures == 0) {
+      _rebind(path);
+    }
+  }
+
+  /// How many consecutive failures before a path gets a fresh socket
+  /// (4 * 500 ms = every 2 s).
+  static const int _rebindEveryFailures = 4;
+
+  Future<void> _rebind(BeaconPath path) async {
+    if (path.rebinding) return;
+    path.rebinding = true;
+    final dead = path.socket;
+    path.socket = null;
+    dead?.close();
+    try {
+      final fresh = await openSendSocket(path.via);
+      if (_sendTimer == null) {
+        fresh.close(); // stopped advertising while we were rebinding
+      } else {
+        path.socket = fresh;
+      }
+    } catch (e) {
+      log.warn(LogCategory.discovery, 'rebinding beacon path $path failed: $e');
+    } finally {
+      path.rebinding = false;
     }
   }
 
@@ -93,6 +206,11 @@ class UdpBeacon {
     _sendTimer?.cancel();
     _sendTimer = null;
     _beacon = null;
+    for (final path in _paths) {
+      path.socket?.close();
+      path.socket = null;
+    }
+    _paths.clear();
   }
 
   // --------------------------------------------------------------- listening
@@ -137,9 +255,9 @@ class UdpBeacon {
     var source = DiscoverySource.udpBroadcast;
     try {
       final raw = jsonDecode(utf8.decode(datagram.data));
-      if (raw is Map && raw['via'] == 'multicast') {
-        source = DiscoverySource.udpMulticast;
-      }
+      final via = raw is Map ? raw['via'] : null;
+      if (via == 'multicast') source = DiscoverySource.udpMulticast;
+      if (via == 'loopback') source = DiscoverySource.udpLoopback;
     } catch (_) {}
 
     final entry = _seen[beacon.hostInstanceId];
@@ -179,7 +297,5 @@ class UdpBeacon {
   Future<void> dispose() async {
     await stopAdvertising();
     await stopListening();
-    _sendSocket?.close();
-    _sendSocket = null;
   }
 }

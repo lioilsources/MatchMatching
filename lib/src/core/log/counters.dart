@@ -5,7 +5,15 @@ class CounterNames {
   CounterNames._();
 
   static const beaconsSent = 'beaconsSent';
+
+  /// Prefix; the delivery path (loopback/broadcast/directed/multicast) is
+  /// appended, so the panel shows which paths this network actually carries.
+  static const beaconsSentVia = 'beaconsSent.';
   static const beaconsReceived = 'beaconsReceived';
+
+  /// A beacon path went dark (socket unwritable — no route, VPN, isolation).
+  static const beaconPathFailures = 'beaconPathFailures';
+  static const peersFoundUdpLoopback = 'peersFound.udp-loopback';
   static const peersFoundUdpBroadcast = 'peersFound.udp-broadcast';
   static const peersFoundUdpMulticast = 'peersFound.udp-multicast';
   static const peersFoundMdns = 'peersFound.mdns';

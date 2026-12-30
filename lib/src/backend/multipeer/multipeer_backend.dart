@@ -32,6 +32,15 @@ class MultipeerBackend implements LobbyBackend {
         // The MC invitation is issued through the live browser; stopping the
         // browser cancels the in-flight invite (doodlebugs lesson).
         keepBrowsingUntilConnected: true,
+        // MCSession.disconnect() drops the whole session — a host cannot kick
+        // one member (Swift side logs the attempt and does nothing).
+        canDisconnectIndividualPeers: false,
+        // discoveryInfo is immutable per advertiser, so every member-count
+        // refresh restarts the advertiser: browsers see lost+found and an
+        // invitation already in flight can die with it.
+        advertiseRefreshIsDisruptive: true,
+        // kMCSessionMaximumNumberOfPeers, local peer included.
+        maxSessionMembers: ProtocolConstants.multipeerMaxSessionMembers,
       );
 
   @override

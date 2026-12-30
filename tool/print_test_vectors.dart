@@ -1,4 +1,6 @@
 /// Prints the wire-format examples embedded in docs/PROTOCOL.md §8.
+library;
+
 // ignore_for_file: avoid_print
 import 'dart:convert';
 import 'package:match_matching/src/protocol/framing.dart';

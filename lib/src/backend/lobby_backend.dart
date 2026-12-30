@@ -9,6 +9,9 @@ class BackendCapabilities {
   const BackendCapabilities({
     this.keepBrowsingUntilConnected = false,
     this.needsPermissions = false,
+    this.canDisconnectIndividualPeers = true,
+    this.advertiseRefreshIsDisruptive = false,
+    this.maxSessionMembers,
   });
 
   /// iOS MultipeerConnectivity: the invitation lives on the live
@@ -17,6 +20,24 @@ class BackendCapabilities {
   final bool keepBrowsingUntilConnected;
 
   final bool needsPermissions;
+
+  /// False for MultipeerConnectivity: MCSession disconnects wholesale, so a
+  /// host cannot kick one member. The orchestrator then evicts by asking the
+  /// peer to leave (bye) and dropping it from the roster, and must not expect
+  /// a PeerDisconnected of its own making.
+  final bool canDisconnectIndividualPeers;
+
+  /// True for MultipeerConnectivity: MCNearbyServiceAdvertiser's
+  /// discoveryInfo is immutable, so refreshing the member count tears the
+  /// advertiser down and back up — which browsers see as lost+found and which
+  /// can cancel invitations already in flight. The orchestrator coalesces
+  /// refreshes on such backends.
+  final bool advertiseRefreshIsDisruptive;
+
+  /// Hard transport ceiling on members in one lobby, host included (null =
+  /// no transport limit). MultipeerConnectivity: kMCSessionMaximumNumberOfPeers
+  /// is 8 *including the local peer*, i.e. a host plus 7 clients.
+  final int? maxSessionMembers;
 }
 
 /// The discovery+session surface every transport implements

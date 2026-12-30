@@ -27,6 +27,7 @@ class Harness {
     Duration permissionDelay = Duration.zero,
     this.timings = const LobbyTimings(),
     String instanceId = myId,
+    int maxMembers = ProtocolConstants.maxMembersDefault,
   })  : backend = FakeBackend(
           capabilities: capabilities,
           permissionsResult: permissionsResult,
@@ -39,6 +40,7 @@ class Harness {
       identity: identity,
       log: log,
       timings: timings,
+      maxMembers: maxMembers,
     );
   }
 
@@ -100,6 +102,42 @@ class Harness {
   void start(FakeAsync async) {
     orch.start();
     async.flushMicrotasks();
+  }
+
+  void startHosting(FakeAsync async) {
+    orch.startHosting();
+    async.flushMicrotasks();
+  }
+
+  void startJoining(FakeAsync async) {
+    orch.startJoining();
+    async.flushMicrotasks();
+  }
+
+  /// startJoining → beacon arrives → user picks it → CONNECTING.
+  void reachManualConnecting(FakeAsync async,
+      {String peerId = peerA, String hostId = hostIdA}) {
+    startJoining(async);
+    found(async, peerId, beacon(hostId));
+    orch.joinLobby(hostId);
+    async.flushMicrotasks();
+  }
+
+  /// Manual-join happy path to IN_LOBBY_AS_CLIENT.
+  void reachManualClient(FakeAsync async,
+      {String peerId = peerA, String hostId = hostIdA}) {
+    reachManualConnecting(async, peerId: peerId, hostId: hostId);
+    connected(async, peerId);
+    receive(
+        async,
+        peerId,
+        WelcomeMessage(lobbyId: hostId, roster: [
+          RosterEntry(instanceId: hostId, displayName: 'host', isHost: true),
+          RosterEntry(
+              instanceId: identity.instanceId,
+              displayName: 'me',
+              isHost: false),
+        ]));
   }
 
   /// start → discover a lobby → grace elapses → CONNECTING.

@@ -28,6 +28,7 @@ class FakeBackend implements LobbyBackend {
   Identity? identity;
   LobbyBeacon? advertised;
   final List<LobbyBeacon> advertiseCalls = [];
+  int stopAdvertisingCalls = 0;
   bool browsing = false;
   int startBrowsingCalls = 0;
   int stopBrowsingCalls = 0;
@@ -63,7 +64,10 @@ class FakeBackend implements LobbyBackend {
   }
 
   @override
-  Future<void> stopAdvertising() async => advertised = null;
+  Future<void> stopAdvertising() async {
+    stopAdvertisingCalls++;
+    advertised = null;
+  }
 
   @override
   Future<void> startBrowsing() async {

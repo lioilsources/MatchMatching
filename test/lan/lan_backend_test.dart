@@ -48,8 +48,13 @@ void main() {
         .timeout(const Duration(seconds: 5));
     expect(found.beacon.hostInstanceId, 'aaaaaaaa-host');
     expect(found.beacon.tcpPort, greaterThan(0));
-    expect(found.source,
-        anyOf(DiscoverySource.udpBroadcast, DiscoverySource.udpMulticast));
+    // Same machine: the loopback path is the one that always works (the
+    // broadcast/multicast paths depend on this box's routes) — see
+    // test/lan/udp_beacon_test.dart.
+    expect(
+        found.source,
+        anyOf(DiscoverySource.udpLoopback, DiscoverySource.udpBroadcast,
+            DiscoverySource.udpMulticast));
 
     // Guest never sees its own beacons (it isn't advertising) and the host
     // filters its own echo — verified implicitly by hostInstanceId above.

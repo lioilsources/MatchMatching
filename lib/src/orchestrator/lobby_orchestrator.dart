@@ -15,6 +15,22 @@ import '../session/lobby_session.dart';
 import 'lobby_state.dart';
 import 'peer.dart';
 
+/// How this node entered the mesh. Chosen per start; the wire protocol is
+/// identical in every mode — only the local policy differs.
+enum LobbyMode {
+  /// One lobby per network: browse first, join what you find, host only
+  /// when you find nothing. Split-brain resolves by smallest instanceId.
+  auto,
+
+  /// Explicit host: advertise immediately, never browse, never yield to a
+  /// rival — several manual hosts on one network is a valid steady state.
+  host,
+
+  /// Explicit join: browse with no deadline and surface every visible host
+  /// (SELECTING); the user picks one via [LobbyOrchestrator.joinLobby].
+  join,
+}
+
 /// The transport-agnostic lobby state machine — the single place where
 /// backend events acquire meaning. See docs/PROTOCOL.md for the transition
 /// table this implements.
@@ -44,8 +60,19 @@ class LobbyOrchestrator {
   final LobbyChat chat = LobbyChat();
   final PingTracker _pings = PingTracker();
 
+  /// [maxMembers] clamped to what the transport can actually hold
+  /// (Multipeer: 8 including the host). Resolved on first use so tests and
+  /// the UI can read it before starting.
+  int get capacity {
+    final ceiling = backend.capabilities.maxSessionMembers;
+    if (ceiling == null || maxMembers <= ceiling) return maxMembers;
+    return ceiling;
+  }
+
   LobbyState _state = const LobbyIdle();
   final _states = StreamController<LobbyState>.broadcast();
+
+  LobbyMode _mode = LobbyMode.auto;
 
   /// Bumped whenever pending timers/futures become meaningless.
   int _epoch = 0;
@@ -76,6 +103,12 @@ class LobbyOrchestrator {
   /// Host side: inbound connections we still expect a hello from.
   final Map<String, Timer> _pendingHellos = {};
 
+  /// Host side: whether the backend is currently advertising us, and the
+  /// timer coalescing member-count refreshes (see
+  /// [BackendCapabilities.advertiseRefreshIsDisruptive]).
+  bool _advertising = false;
+  Timer? _advertiseRefreshTimer;
+
   /// Peers we disconnected on purpose: the backend's subsequent
   /// PeerDisconnected echo must not trigger retry/host-loss reactions —
   /// those were already handled where the disconnect was issued.
@@ -86,6 +119,10 @@ class LobbyOrchestrator {
   Counters get counters => log.counters;
   LobbyState get state => _state;
   Stream<LobbyState> get states => _states.stream;
+  LobbyMode get mode => _mode;
+
+  /// Every lobby currently visible, in the SELECTING list order.
+  List<DiscoveredLobby> get visibleLobbies => _sortedVisible();
 
   List<RosterEntry> get roster => _state.roster;
 
@@ -94,13 +131,25 @@ class LobbyOrchestrator {
 
   // ---------------------------------------------------------------- lifecycle
 
-  Future<void> start() async {
+  /// Auto mode: browse first, join what you find, host when you find nothing.
+  Future<void> start() => _start(LobbyMode.auto);
+
+  /// Manual mode: host immediately; other manual hosts may coexist.
+  Future<void> startHosting() => _start(LobbyMode.host);
+
+  /// Manual mode: browse indefinitely and surface every visible host
+  /// (SELECTING); the user picks one via [joinLobby].
+  Future<void> startJoining() => _start(LobbyMode.join);
+
+  Future<void> _start(LobbyMode mode) async {
     if (_state is! LobbyIdle && _state is! LobbyFailed) {
       log.warn(LogCategory.session, 'start() ignored in ${_state.label}');
       return;
     }
+    _mode = mode;
     final epoch = ++_epoch;
     _setState(const LobbyRequestingPermissions());
+    log.session('starting in ${mode.name} mode');
     log.permission('requesting permissions for backend "${backend.name}"');
     final granted = await backend.ensurePermissions();
     if (epoch != _epoch) {
@@ -114,10 +163,23 @@ class LobbyOrchestrator {
       return;
     }
     log.permission('permissions granted');
+    if (capacity != maxMembers) {
+      log.warn(
+          LogCategory.session,
+          'lobby capped at $capacity members by backend "${backend.name}" '
+          '(asked for $maxMembers)');
+    }
     await backend.initialize(identity);
     if (epoch != _epoch) return;
     _backendSub ??= backend.events.listen(_onBackendEvent);
-    _startBrowsing(epoch);
+    switch (mode) {
+      case LobbyMode.auto:
+        _startBrowsing(epoch);
+      case LobbyMode.host:
+        _becomeHost(epoch);
+      case LobbyMode.join:
+        _startSelecting(epoch);
+    }
   }
 
   Future<void> stop() async {
@@ -176,12 +238,33 @@ class LobbyOrchestrator {
     });
   }
 
+  /// Manual-join mode: browse with no window timer and no auto-connect;
+  /// every beacon change re-emits SELECTING with the current host list.
+  void _startSelecting(int epoch, {bool clearVisible = true}) {
+    if (epoch != _epoch) return;
+    if (clearVisible) _visible.clear();
+    _resetLobbyBookkeeping();
+    _setState(LobbySelecting(lobbies: _sortedVisible()));
+    log.discovery('selecting: browsing for hosts — waiting for the user to pick');
+    backend.startBrowsing();
+  }
+
+  /// After a failure, resume discovery in whatever shape the mode dictates:
+  /// auto goes back to the browse/host election, manual join back to the list.
   void _restartBrowsing({Duration delay = Duration.zero}) {
     final epoch = ++_epoch;
     _cancelAllTimers();
     _resetLobbyBookkeeping();
+    void resume() {
+      if (_mode == LobbyMode.join) {
+        _startSelecting(epoch);
+      } else {
+        _startBrowsing(epoch);
+      }
+    }
+
     if (delay == Duration.zero) {
-      _startBrowsing(epoch);
+      resume();
       return;
     }
     _setState(LobbyRediscovering(resumesAt: clock.now().add(delay)));
@@ -189,7 +272,7 @@ class LobbyOrchestrator {
         're-browsing in ${delay.inMilliseconds} ms (letting network settle)');
     _rediscoveryTimer = Timer(delay, () {
       if (epoch != _epoch) return;
-      _startBrowsing(epoch);
+      resume();
     });
   }
 
@@ -242,6 +325,8 @@ class LobbyOrchestrator {
         }
       case LobbyHostingState():
         _checkSplitBrain(_visible[beacon.hostInstanceId]!);
+      case LobbySelecting():
+        _setState(LobbySelecting(lobbies: _sortedVisible()));
       default:
         // CONNECTING/HANDSHAKING/IN_LOBBY: recorded in _visible, nothing more.
         break;
@@ -259,10 +344,21 @@ class LobbyOrchestrator {
         log.discovery('lost sight of $l');
       }
     }
+    if (lobby.isNotEmpty && _state is LobbySelecting) {
+      _setState(LobbySelecting(lobbies: _sortedVisible()));
+    }
   }
 
   List<DiscoveredLobby> _joinableVisible() =>
       _visible.values.where((l) => !l.beacon.isFull).toList();
+
+  List<DiscoveredLobby> _sortedVisible() => _visible.values.toList()
+    ..sort((a, b) {
+      final byName = a.beacon.hostName.compareTo(b.beacon.hostName);
+      return byName != 0
+          ? byName
+          : a.hostInstanceId.compareTo(b.hostInstanceId);
+    });
 
   /// Deterministic convergence: everyone joins the lexicographically
   /// smallest hostInstanceId among the lobbies they can see.
@@ -271,6 +367,28 @@ class LobbyOrchestrator {
       ..sort((a, b) => a.hostInstanceId.compareTo(b.hostInstanceId));
     if (candidates.isEmpty) return;
     _beginConnect(candidates.first);
+  }
+
+  /// Manual-join mode: the user picked a host from the SELECTING list.
+  void joinLobby(String hostInstanceId) {
+    if (_state is! LobbySelecting) {
+      log.warn(LogCategory.session,
+          'joinLobby() ignored in ${_state.label}');
+      return;
+    }
+    final target = _visible[hostInstanceId];
+    if (target == null) {
+      log.warn(LogCategory.session,
+          'joinLobby: lobby ${hostInstanceId.substring(0, 8)} is no longer '
+          'visible');
+      return;
+    }
+    if (target.beacon.isFull) {
+      log.warn(LogCategory.session, 'joinLobby: $target is full');
+      return;
+    }
+    log.session('user picked $target');
+    _beginConnect(target);
   }
 
   // -------------------------------------------------------------- connecting
@@ -348,7 +466,7 @@ class LobbyOrchestrator {
         hostInstanceId: identity.instanceId,
         hostName: identity.displayName,
         members: 1 + _members.length,
-        maxMembers: maxMembers,
+        maxMembers: capacity,
       );
 
   RosterEntry get _selfEntry => RosterEntry(
@@ -362,18 +480,78 @@ class LobbyOrchestrator {
 
   void _becomeHost(int epoch) {
     if (epoch != _epoch) return;
-    counters.inc(CounterNames.hostElections);
+    if (_mode == LobbyMode.auto) counters.inc(CounterNames.hostElections);
     _setState(LobbyHostingState(roster: _hostRoster()));
     log.session('becoming HOST — advertising ${_myBeacon()}');
-    backend.startAdvertising(_myBeacon());
-    // Keep browsing: split-brain guard. If another host appears and my lobby
-    // is still empty, the tie-break below resolves it.
-    backend.startBrowsing();
+    _refreshAdvertising(immediate: true);
+    if (_mode == LobbyMode.auto) {
+      // Keep browsing: split-brain guard. If another host appears and my
+      // lobby is still empty, the tie-break below resolves it. A manual host
+      // never browses — rival hosts are a valid steady state there.
+      backend.startBrowsing();
+    }
     _startPingLoop();
+  }
+
+  /// Publish the current member count — and, on a transport that cannot cut
+  /// one peer, go quiet once the lobby is full.
+  ///
+  /// A full lobby normally keeps advertising, so the host list can show it as
+  /// Full (docs/PROTOCOL.md §4) and a late hello is simply rejected. On
+  /// Multipeer that costs more than a rejection: the advertiser auto-accepts
+  /// invitations, so the latecomer burns one of the transport's 8 session
+  /// slots and then cannot be kicked out of it again. There, silence is the
+  /// only way to hold a seat.
+  void _refreshAdvertising({bool immediate = false}) {
+    if (!isHosting) return;
+    final beacon = _myBeacon();
+    if (beacon.isFull && !backend.capabilities.canDisconnectIndividualPeers) {
+      _stopAdvertising('lobby full (${beacon.members}/$capacity) and '
+          '"${backend.name}" cannot evict a latecomer');
+      return;
+    }
+    final disruptive = backend.capabilities.advertiseRefreshIsDisruptive;
+    if (immediate || !disruptive || !_advertising) {
+      _advertiseRefreshTimer?.cancel();
+      _advertiseRefreshTimer = null;
+      _advertise(beacon);
+      return;
+    }
+    if (_advertiseRefreshTimer != null) return; // already coalescing
+    final epoch = _epoch;
+    _advertiseRefreshTimer = Timer(timings.advertiseRefreshDebounce, () {
+      _advertiseRefreshTimer = null;
+      if (epoch != _epoch || !isHosting) return;
+      final current = _myBeacon();
+      if (current.isFull &&
+          !backend.capabilities.canDisconnectIndividualPeers) {
+        _stopAdvertising('lobby full (${current.members}/$capacity)');
+      } else {
+        _advertise(current);
+      }
+    });
+  }
+
+  void _advertise(LobbyBeacon beacon) {
+    _advertising = true;
+    backend.startAdvertising(beacon);
+  }
+
+  void _stopAdvertising(String why) {
+    _advertiseRefreshTimer?.cancel();
+    _advertiseRefreshTimer = null;
+    if (!_advertising) return;
+    _advertising = false;
+    log.session('no longer advertising: $why');
+    backend.stopAdvertising();
   }
 
   void _checkSplitBrain(DiscoveredLobby rival) {
     if (rival.hostInstanceId == identity.instanceId) return;
+    if (_mode != LobbyMode.auto) {
+      log.discovery('rival host $rival visible — manual host never yields');
+      return;
+    }
     if (rival.beacon.isFull) return; // can't join it anyway
     if (_members.isNotEmpty) {
       log.warn(LogCategory.discovery,
@@ -383,7 +561,7 @@ class LobbyOrchestrator {
     if (identity.instanceId.compareTo(rival.hostInstanceId) > 0) {
       counters.inc(CounterNames.splitBrainYields);
       log.session('split-brain: yielding to $rival (their id sorts lower)');
-      backend.stopAdvertising();
+      _stopAdvertising('yielding to $rival');
       _stopPingLoop();
       _beginConnect(rival);
     } else {
@@ -426,7 +604,7 @@ class LobbyOrchestrator {
       _dropPeer(peerId);
       return;
     }
-    if (1 + _members.length >= maxMembers) {
+    if (1 + _members.length >= capacity) {
       counters.inc(CounterNames.handshakeRejects);
       log.warn(
           LogCategory.session, 'rejecting ${hello.displayName}: lobby full');
@@ -444,12 +622,12 @@ class LobbyOrchestrator {
     );
     counters.inc(CounterNames.membersJoined);
     log.session('${hello.displayName} joined '
-        '(${1 + _members.length}/$maxMembers members)');
+        '(${1 + _members.length}/$capacity members)');
     _sendTo(
         peerId,
         WelcomeMessage(lobbyId: identity.instanceId, roster: _hostRoster()));
     _broadcastRoster(except: peerId);
-    backend.startAdvertising(_myBeacon()); // refresh member count
+    _refreshAdvertising();
     _setState(LobbyHostingState(roster: _hostRoster()));
   }
 
@@ -467,9 +645,9 @@ class LobbyOrchestrator {
     counters.inc(CounterNames.membersLeft);
     _pings.forget(peerId);
     log.session('${member.entry.displayName} left ($why) — '
-        '${1 + _members.length}/$maxMembers members');
+        '${1 + _members.length}/$capacity members');
     _broadcastRoster();
-    backend.startAdvertising(_myBeacon());
+    _refreshAdvertising();
     _setState(LobbyHostingState(roster: _hostRoster()));
   }
 
@@ -739,8 +917,26 @@ class LobbyOrchestrator {
 
   /// Disconnect a peer on our initiative; marks the peer so the backend's
   /// PeerDisconnected echo is not re-interpreted as a network failure.
+  ///
+  /// A host on a backend without per-peer disconnect (MCSession) cannot
+  /// actually cut the link: it asks the peer to leave instead. Marking such a
+  /// peer would be a trap — no echo is coming, so the marker would sit there
+  /// and swallow the peer's *real* disconnect later, leaving a ghost member
+  /// in a lobby with only 8 slots.
   void _dropPeer(String peerId) {
-    _intentionalDisconnects.add(peerId);
+    final canCut = backend.capabilities.canDisconnectIndividualPeers ||
+        !isHosting; // as a client the host is our only peer — a full
+                    // session teardown is exactly what we want
+    if (canCut) {
+      _intentionalDisconnects.add(peerId);
+    } else {
+      log.warn(
+          LogCategory.connection,
+          'cannot cut $peerId on backend "${backend.name}" — sending bye and '
+          'dropping it from the roster; the transport link lingers until the '
+          'peer leaves');
+      _sendTo(peerId, ByeMessage(instanceId: identity.instanceId));
+    }
     backend.disconnect(peerId);
   }
 
@@ -773,6 +969,9 @@ class LobbyOrchestrator {
   }
 
   void _cancelAllTimers() {
+    _advertiseRefreshTimer?.cancel();
+    _advertiseRefreshTimer = null;
+    _advertising = false;
     _windowTimer?.cancel();
     _graceTimer?.cancel();
     _graceTimer = null;

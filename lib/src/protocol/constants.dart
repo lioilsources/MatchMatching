@@ -27,6 +27,11 @@ class ProtocolConstants {
   static const int maxFrameBytes = 1 << 20;
 
   static const int maxMembersDefault = 8;
+
+  /// kMCSessionMaximumNumberOfPeers — verified against the iOS SDK, not
+  /// folklore: 8 peers *including* the local one, so a host plus 7 clients.
+  /// Any Apple local-coop lobby is capped here.
+  static const int multipeerMaxSessionMembers = 8;
 }
 
 /// All timeouts and intervals of the lobby state machine.
@@ -44,6 +49,7 @@ class LobbyTimings {
     this.pingInterval = const Duration(milliseconds: 2000),
     this.peerTimeout = const Duration(milliseconds: 6000),
     this.handshakeTimeout = const Duration(milliseconds: 3000),
+    this.advertiseRefreshDebounce = const Duration(milliseconds: 750),
   });
 
   /// How long a node browses before deciding nobody is hosting.
@@ -71,6 +77,12 @@ class LobbyTimings {
   final Duration pingInterval;
   final Duration peerTimeout;
   final Duration handshakeTimeout;
+
+  /// Window in which member-count refreshes are coalesced into one
+  /// re-advertise, on backends where re-advertising is disruptive
+  /// (Multipeer). Longer than a burst of simultaneous joins, shorter than a
+  /// human noticing a stale count in the host list.
+  final Duration advertiseRefreshDebounce;
 
   /// Mobile radios wake up slower; doodlebugs used 10 s there vs 5 s desktop.
   static const LobbyTimings mobileLan =
