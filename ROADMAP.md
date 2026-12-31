@@ -1,0 +1,24 @@
+# ROADMAP — MatchMatching
+
+Flutter hřiště a balíček `match_matching_lobby` pro P2P lobby (Multipeer, Nearby, LAN) s logem na obrazovce.
+
+Rozdíl mezi plánem a skutečným stavem k **31. 12. 2026**, ověřeno proti hlavní větvi repa. Co z repa ověřit nejde, je označené „neověřeno“.
+
+## Stav
+
+- Stav: aktivní (založeno 2026-07, lobby jako balíček 2026-12-30)
+- Poslední commit 2026-12-30
+- Sdílené balíčky: žádné; chybí Ol1n Pass, telemetrie, žádost o hodnocení
+
+## Zbývá
+
+- [ ] Zkouška na zařízeních: fáze 1 Multipeer (2–3 iOS) a fáze 2 LAN, scénáře S1–S15 nejsou zapsané ve `docs/TEST-MATRIX.md` (tabulka dvojic je prázdná) (`docs/RUNBOOK.md`)
+- [ ] Exportovat trace z obou konců každé dvojice a udělat z nich regresní fixtury (`docs/RUNBOOK.md`)
+- [ ] Nativní roury Multipeer/Nearby, oprávnění a rádio ověřit na fyzických zařízeních (README „Test“)
+- [ ] Android MulticastLock pro LAN (v matici označeno M3) (`docs/TEST-MATRIX.md`) (neověřeno)
+- [ ] Nasadit balíček ve hrách doodlebugs a Kiran přes git závislost (tag `v0.1.0`) (README) (neověřeno)
+- [ ] Žádné CI v repu
+
+## Údržba
+
+Po milníku odškrtni hotové, doplň nové a oprav datum. Podrobnosti patří do plánů, tady je jen výtah.
