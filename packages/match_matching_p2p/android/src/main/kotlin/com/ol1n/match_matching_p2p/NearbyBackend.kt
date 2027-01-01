@@ -1,4 +1,4 @@
-package com.ol1n.match_matching
+package com.ol1n.match_matching_p2p
 
 import android.Manifest
 import android.app.Activity
@@ -219,6 +219,9 @@ class NearbyBackend : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHand
     }
 
     private fun startAdvertising() {
+        // A second startAdvertising() fails with STATUS_ALREADY_ADVERTISING, so
+        // a changed endpoint name (member count, lock) needs a restart.
+        Nearby.getConnectionsClient(context).stopAdvertising()
         Nearby.getConnectionsClient(context).startAdvertising(
             endpointName,
             SERVICE_ID,
@@ -233,6 +236,7 @@ class NearbyBackend : FlutterPlugin, ActivityAware, MethodChannel.MethodCallHand
     }
 
     private fun startDiscovery() {
+        Nearby.getConnectionsClient(context).stopDiscovery()
         Nearby.getConnectionsClient(context).startDiscovery(
             SERVICE_ID,
             object : EndpointDiscoveryCallback() {

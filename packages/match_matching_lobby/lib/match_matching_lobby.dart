@@ -2,6 +2,7 @@
 library;
 
 export 'src/backend/backend_event.dart' show DiscoverySource;
+export 'src/backend/composite_backend.dart';
 export 'src/backend/lan/bonsoir_mdns.dart';
 export 'src/backend/lan/lan_backend.dart';
 export 'src/backend/lobby_backend.dart';

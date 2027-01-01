@@ -1,6 +1,11 @@
-import Flutter
 import Foundation
 import MultipeerConnectivity
+
+#if os(iOS)
+import Flutter
+#else
+import FlutterMacOS
+#endif
 
 /// Dumb pipe over MultipeerConnectivity: every MC delegate callback becomes
 /// one event on the EventChannel, raw and in order. Zero decision logic here
@@ -33,11 +38,16 @@ public class MultipeerBackend: NSObject, FlutterPlugin, FlutterStreamHandler {
   var knownPeers: [String: MCPeerID] = [:]
 
   public static func register(with registrar: FlutterPluginRegistrar) {
+    #if os(iOS)
+    let messenger = registrar.messenger()
+    #else
+    let messenger = registrar.messenger
+    #endif
     let instance = MultipeerBackend()
     let methods = FlutterMethodChannel(
-      name: "mm/multipeer", binaryMessenger: registrar.messenger())
+      name: "mm/multipeer", binaryMessenger: messenger)
     let events = FlutterEventChannel(
-      name: "mm/multipeer/events", binaryMessenger: registrar.messenger())
+      name: "mm/multipeer/events", binaryMessenger: messenger)
     instance.methodChannel = methods
     registrar.addMethodCallDelegate(instance, channel: methods)
     events.setStreamHandler(instance)
@@ -76,7 +86,7 @@ public class MultipeerBackend: NSObject, FlutterPlugin, FlutterStreamHandler {
     case "initialize":
       let displayName = args["displayName"] as? String ?? "?"
       let shortId = (args["instanceId"] as? String ?? "").prefix(8)
-      initialize(displayName: "\(displayName)#\(shortId)")
+      initialize(displayName: Self.peerName(displayName, id: String(shortId)))
       result(nil)
     case "startAdvertising":
       startAdvertising(info: args["info"] as? [String: String] ?? [:])
@@ -110,9 +120,18 @@ public class MultipeerBackend: NSObject, FlutterPlugin, FlutterStreamHandler {
     }
   }
 
+  /// MCPeerID raises an exception over 63 UTF-8 bytes. Only the name may be
+  /// shortened: the id behind it is what keeps peers apart.
+  static func peerName(_ name: String, id: String) -> String {
+    let suffix = "#\(id)"
+    var short = name
+    while short.utf8.count + suffix.utf8.count > 63 { short.removeLast() }
+    return short + suffix
+  }
+
   func initialize(displayName: String) {
     stopAll()
-    let peerID = MCPeerID(displayName: String(displayName.prefix(63)))
+    let peerID = MCPeerID(displayName: displayName)
     myPeerID = peerID
     let session = MCSession(
       peer: peerID, securityIdentity: nil, encryptionPreference: .required)

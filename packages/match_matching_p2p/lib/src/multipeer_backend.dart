@@ -2,16 +2,11 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
-import '../../core/identity.dart';
-import '../../core/log/log_bus.dart';
-import '../../protocol/beacon.dart';
-import '../../protocol/constants.dart';
-import '../backend_event.dart';
-import '../lobby_backend.dart';
+import 'package:match_matching_lobby/backend.dart';
 
-/// iOS MultipeerConnectivity via a hand-rolled platform channel — true P2P,
+/// iOS and macOS MultipeerConnectivity via a hand-rolled platform channel — true P2P,
 /// works with no router at all (AWDL + Bluetooth). The Swift side
-/// (ios/Runner/MultipeerBackend.swift) is a dumb pipe; every native callback
+/// (darwin/match_matching_p2p/Sources/match_matching_p2p/MultipeerBackend.swift) is a dumb pipe; every native callback
 /// lands in the log under NATIVE before the orchestrator interprets it.
 class MultipeerBackend implements LobbyBackend {
   MultipeerBackend({required this.log});
@@ -71,7 +66,7 @@ class MultipeerBackend implements LobbyBackend {
         log.native(map['text'] as String? ?? '?');
       case 'peerFound':
         final info = (map['info'] as Map? ?? {}).cast<String, String>();
-        final beacon = _beaconFromInfo(info);
+        final beacon = beaconFromInfo(info);
         if (beacon == null) {
           log.native('MC found ${map['peerId']} without lobby info — ignored');
           return;
@@ -107,16 +102,18 @@ class MultipeerBackend implements LobbyBackend {
     }
   }
 
-  static Map<String, String> _infoFromBeacon(LobbyBeacon beacon) => {
+  static Map<String, String> infoFromBeacon(LobbyBeacon beacon) => {
         'id': beacon.hostInstanceId,
         'name': beacon.hostName,
         'v': '${beacon.protocolVersion}',
         'members': '${beacon.members}',
         'max': '${beacon.maxMembers}',
         if (beacon.lobbyKey.isNotEmpty) 'key': beacon.lobbyKey,
+        if (beacon.appVersion != 0) 'av': '${beacon.appVersion}',
+        if (beacon.locked) 'locked': '1',
       };
 
-  static LobbyBeacon? _beaconFromInfo(Map<String, String> info) {
+  static LobbyBeacon? beaconFromInfo(Map<String, String> info) {
     final id = info['id'];
     if (id == null || id.isEmpty) return null;
     return LobbyBeacon(
@@ -127,13 +124,15 @@ class MultipeerBackend implements LobbyBackend {
       maxMembers: int.tryParse(info['max'] ?? '') ??
           ProtocolConstants.maxMembersDefault,
       lobbyKey: info['key'] ?? '',
+      appVersion: int.tryParse(info['av'] ?? '') ?? 0,
+      locked: info['locked'] == '1',
     );
   }
 
   @override
   Future<void> startAdvertising(LobbyBeacon beacon) =>
       _methods.invokeMethod('startAdvertising', {
-        'info': _infoFromBeacon(beacon),
+        'info': infoFromBeacon(beacon),
       });
 
   @override

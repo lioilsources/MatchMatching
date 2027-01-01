@@ -278,7 +278,14 @@ packages:
       path: "packages/match_matching_lobby"
       relative: true
     source: path
-    version: "0.1.0"
+    version: "0.2.0"
+  match_matching_p2p:
+    dependency: "direct main"
+    description:
+      path: "packages/match_matching_p2p"
+      relative: true
+    source: path
+    version: "0.2.0"
   matcher:
     dependency: transitive
     description:

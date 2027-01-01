@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 
@@ -39,6 +40,14 @@ class AppData {
   final Map<String, dynamic> payload;
 }
 
+/// One binary payload; see [LobbyOrchestrator.sendAppBytes].
+class AppBytes {
+  const AppBytes({required this.fromInstanceId, required this.bytes});
+
+  final String fromInstanceId;
+  final Uint8List bytes;
+}
+
 /// The transport-agnostic lobby state machine — the single place where
 /// backend events acquire meaning. See docs/PROTOCOL.md for the transition
 /// table this implements.
@@ -75,6 +84,7 @@ class LobbyOrchestrator {
   final int appVersion;
 
   final _appData = StreamController<AppData>.broadcast();
+  final _appBytes = StreamController<AppBytes>.broadcast();
 
   /// Host side: when set, only these instance ids may (re)join.
   Set<String>? _lockedTo;
@@ -148,6 +158,9 @@ class LobbyOrchestrator {
   /// Payloads the app on the other side passed to [sendAppData].
   Stream<AppData> get appData => _appData.stream;
 
+  /// Payloads the app on the other side passed to [sendAppBytes].
+  Stream<AppBytes> get appBytes => _appBytes.stream;
+
   /// Why the last join attempt was refused; null once a new one starts.
   String? get lastReject => _lastReject;
 
@@ -174,22 +187,38 @@ class LobbyOrchestrator {
   /// Host: to the member [toInstanceId]. Client: to the host, [toInstanceId]
   /// is ignored. Returns false when nobody is there to receive it.
   bool sendAppData(Map<String, dynamic> payload, {String? toInstanceId}) {
-    final String? peerId;
-    if (isHosting) {
-      peerId = _members.values
-          .where((m) => m.entry.instanceId == toInstanceId)
-          .map((m) => m.peerId)
-          .firstOrNull;
-    } else {
-      peerId = _state is LobbyClientState ? _hostPeerId : null;
-    }
+    final peerId = _appPeer(toInstanceId);
     if (peerId == null) return false;
     _sendTo(peerId, AppDataMessage(payload: payload));
     return true;
   }
 
-  void _onAppData(String peerId, AppDataMessage msg) {
-    // The sender is whoever owns the link, never what the payload claims.
+  /// Like [sendAppData], for games with their own binary messages. Reliable
+  /// and in order, like everything else here. Keep one message under 32 KB,
+  /// the smallest limit among the transports.
+  bool sendAppBytes(Uint8List bytes, {String? toInstanceId}) {
+    final peerId = _appPeer(toInstanceId);
+    if (peerId == null) return false;
+    counters.inc(CounterNames.msgsOut);
+    backend.sendTo(
+        peerId,
+        Uint8List(bytes.length + 1)
+          ..[0] = ProtocolConstants.binaryMarker
+          ..setRange(1, bytes.length + 1, bytes));
+    return true;
+  }
+
+  String? _appPeer(String? toInstanceId) {
+    if (!isHosting) return _state is LobbyClientState ? _hostPeerId : null;
+    for (final m in _members.values) {
+      if (m.entry.instanceId == toInstanceId) return m.peerId;
+    }
+    return null;
+  }
+
+  /// Who sent app data over this link: the owner of the link, never what the
+  /// payload claims. Null for a non-member.
+  String? _appSender(String peerId) {
     final from = isHosting
         ? _members[peerId]?.entry.instanceId
         : _state is LobbyClientState && peerId == _hostPeerId
@@ -197,8 +226,13 @@ class LobbyOrchestrator {
             : null;
     if (from == null) {
       log.warn(LogCategory.message, 'app data from non-member $peerId ignored');
-      return;
     }
+    return from;
+  }
+
+  void _onAppData(String peerId, AppDataMessage msg) {
+    final from = _appSender(peerId);
+    if (from == null) return;
     _appData.add(AppData(fromInstanceId: from, payload: msg.payload));
   }
 
@@ -290,6 +324,7 @@ class LobbyOrchestrator {
     await _backendSub?.cancel();
     await backend.dispose();
     await _appData.close();
+    await _appBytes.close();
     chat.dispose();
     await _states.close();
   }
@@ -962,6 +997,15 @@ class LobbyOrchestrator {
 
   void _onDataReceived(DataReceived event) {
     counters.inc(CounterNames.msgsIn);
+    if (event.bytes.isNotEmpty &&
+        event.bytes[0] == ProtocolConstants.binaryMarker) {
+      _touch(event.peerId);
+      final from = _appSender(event.peerId);
+      if (from == null) return;
+      _appBytes.add(AppBytes(
+          fromInstanceId: from, bytes: Uint8List.sublistView(event.bytes, 1)));
+      return;
+    }
     final msg = LobbyMessage.decode(event.bytes);
     if (msg == null) {
       counters.inc(CounterNames.decodeErrors);
