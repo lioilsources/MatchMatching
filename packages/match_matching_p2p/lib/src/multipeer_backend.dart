@@ -56,6 +56,7 @@ class MultipeerBackend implements LobbyBackend {
     await _methods.invokeMethod('initialize', {
       'displayName': identity.displayName,
       'instanceId': identity.instanceId,
+      'serviceType': ProtocolConstants.multipeerServiceType,
     });
   }
 

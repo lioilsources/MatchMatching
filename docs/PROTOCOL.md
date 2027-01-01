@@ -36,7 +36,8 @@ both — modes are purely local policy and interoperate freely.
 | `udpDiscoveryPort` | 47777 | UDP beacon port (LAN transport) |
 | `tcpSessionPort` | 47778 | preferred host TCP port; real port advertised in beacon |
 | `multicastGroup` | 239.47.77.77 | UDP multicast group (LAN transport) |
-| `mdnsServiceType` | `_matchmatching._tcp` | mDNS/Bonjour service type |
+| `mdnsServiceType` | `_matchmatching._tcp` | mDNS/Bonjour service type (LAN) |
+| `multipeerServiceType` | `mm-direct` | MultipeerConnectivity service type |
 | `nativeServiceType` | `matchmatching` | Multipeer/Nearby service id (≤15 chars, lowercase) |
 | `browseWindow` | 4000 ms desktop / 10000 ms mobile-LAN | how long to search before hosting |
 | `browseJitter` | +[0, 2000) ms | deterministic from own instanceId (e.g. FNV-1a hash % 2000) |
@@ -247,7 +248,10 @@ them yet, and Nearby does not carry `lobbyKey` either.
   failing path's socket periodically so a path that was merely down recovers.
 
 ### 6.2 Apple MultipeerConnectivity (iOS, macOS)
-- Service type `matchmatching`.
+- Service type `mm-direct`. Multipeer publishes it over Bonjour as
+  `_mm-direct._tcp` with `discoveryInfo` as TXT, so it MUST differ from the LAN
+  type: up to v0.2.0 both were `matchmatching`, and a LAN browser dialled the
+  Multipeer port.
 - Beacon fields travel in `discoveryInfo` as strings, keys:
   `id` (hostInstanceId), `name`, `v`, `members`, `max`, and when set `key`
   (lobbyKey), `av` (appVersion), `locked` (`1`).
@@ -309,7 +313,7 @@ message under 32 KB.
 
 | Platform | Requirement |
 |---|---|
-| iOS | `NSLocalNetworkUsageDescription`; `NSBonjourServices` listing `_matchmatching._tcp` (+`_udp`); Bluetooth usage strings for Multipeer |
+| iOS | `NSLocalNetworkUsageDescription`; `NSBonjourServices` listing `_matchmatching._tcp`, `_mm-direct._tcp` and `_mm-direct._udp`; Bluetooth usage strings for Multipeer |
 | iOS (Multipeer) | no entitlement needed for AWDL/BT; the local-network prompt still fires on first advertise/browse and has no query API |
 | macOS | `com.apple.security.network.client` **and** `.server` in Debug **and Release** entitlements; macOS 15+ shows a local-network prompt |
 | Android | `INTERNET`, `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` (+ runtime `MulticastLock`); Nearby: `BLUETOOTH_SCAN/ADVERTISE/CONNECT` (API 31+, `neverForLocation`), `NEARBY_WIFI_DEVICES` (33+), `ACCESS_FINE_LOCATION` (≤32) |

@@ -26,6 +26,14 @@ void _expectSame(LobbyBeacon? got, LobbyBeacon want) {
 }
 
 void main() {
+  test('Multipeer and LAN never share a Bonjour service type', () {
+    const direct = ProtocolConstants.multipeerServiceType;
+    expect('_$direct._tcp', isNot(ProtocolConstants.mdnsServiceType));
+    // Apple's limits: 1-15 lowercase letters, digits and single hyphens.
+    expect(direct.length, lessThanOrEqualTo(15));
+    expect(direct, matches(r'^[a-z0-9]+(-[a-z0-9]+)*$'));
+  });
+
   test('Nearby carries the whole beacon', () {
     final b = _beacon('Olin|phone');
     final got =

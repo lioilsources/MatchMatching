@@ -40,9 +40,9 @@ Two Flutter packages; this app is only their test bench:
 ```yaml
 dependencies:
   match_matching_lobby:
-    git: {url: https://github.com/lioilsources/MatchMatching.git, path: packages/match_matching_lobby, ref: v0.2.0}
+    git: {url: https://github.com/lioilsources/MatchMatching.git, path: packages/match_matching_lobby, ref: v0.2.1}
   match_matching_p2p:
-    git: {url: https://github.com/lioilsources/MatchMatching.git, path: packages/match_matching_p2p, ref: v0.2.0}
+    git: {url: https://github.com/lioilsources/MatchMatching.git, path: packages/match_matching_p2p, ref: v0.2.1}
 ```
 
 ```dart
@@ -60,8 +60,8 @@ was refused its permissions. Start the lobby only after the player taps
 "Play together": that is when the system asks for permissions.
 
 The app itself declares, on iOS and macOS, `NSLocalNetworkUsageDescription`,
-`NSBluetoothAlwaysUsageDescription` and `NSBonjourServices` with both
-`_matchmatching._tcp` and `_matchmatching._udp`; the macOS sandbox also needs
+`NSBluetoothAlwaysUsageDescription` and `NSBonjourServices` with
+`_matchmatching._tcp`, `_mm-direct._tcp` and `_mm-direct._udp`; the macOS sandbox also needs
 `network.client`, `network.server` and `device.bluetooth`.
 
 iPhone and Android cannot connect directly to each other: a mixed group needs a
