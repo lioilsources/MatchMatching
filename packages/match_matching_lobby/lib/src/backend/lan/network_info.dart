@@ -7,10 +7,13 @@ import 'dart:io';
 /// sends cover the exotic-subnet cases, e.g. phone hotspots.)
 Future<InternetAddress?> primaryLocalIpv4() async {
   try {
-    final interfaces = await NetworkInterface.list(
-      type: InternetAddressType.IPv4,
-      includeLinkLocal: false,
-    );
+    final interfaces = [
+      for (final i in await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLinkLocal: false,
+      ))
+        if (!isCellular(i.name)) i,
+    ];
     if (interfaces.isEmpty) return null;
     for (final prefix in ['en', 'wlan', 'eth', 'wl']) {
       for (final iface in interfaces) {
@@ -25,6 +28,11 @@ Future<InternetAddress?> primaryLocalIpv4() async {
     return null;
   }
 }
+
+/// Mobile data (iOS, Qualcomm, MediaTek): no other player lives there, and a
+/// phone off the Wi-Fi would send its beacons to the carrier.
+bool isCellular(String interface) => RegExp(r'^(pdp_ip|rmnet|ccmni)')
+    .hasMatch(interface.toLowerCase());
 
 /// Subnet-directed broadcast address assuming /24 (see note above).
 InternetAddress directedBroadcastFor(InternetAddress local) {

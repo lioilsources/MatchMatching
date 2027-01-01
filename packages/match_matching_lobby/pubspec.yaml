@@ -1,7 +1,7 @@
 name: match_matching_lobby
 description: "P2P lobby for local multiplayer: discovery, host and join, roster, app messages. No server, no accounts."
 publish_to: 'none'
-version: 0.2.1
+version: 0.2.2
 
 environment:
   sdk: ^3.11.4

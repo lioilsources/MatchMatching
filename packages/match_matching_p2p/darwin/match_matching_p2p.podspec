@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'match_matching_p2p'
-  s.version          = '0.2.1'
+  s.version          = '0.2.2'
   s.summary          = 'Multipeer Connectivity pipe for match_matching_lobby.'
   s.description      = 'Nearby discovery and a reliable message channel over peer-to-peer Wi-Fi and Bluetooth, with no shared network.'
   s.homepage         = 'https://github.com/lioilsources/MatchMatching'
