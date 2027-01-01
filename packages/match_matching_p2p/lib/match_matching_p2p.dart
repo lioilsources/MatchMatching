@@ -9,6 +9,10 @@ import 'package:match_matching_lobby/match_matching_lobby.dart';
 import 'src/multipeer_backend.dart';
 import 'src/nearby_backend.dart';
 
+// A game depends on this package only: pub cannot resolve both packages from
+// git side by side, because the path dependency is pinned to a commit.
+export 'package:match_matching_lobby/match_matching_lobby.dart';
+
 export 'src/multipeer_backend.dart';
 export 'src/nearby_backend.dart';
 

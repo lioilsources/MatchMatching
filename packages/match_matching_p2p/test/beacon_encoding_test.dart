@@ -1,7 +1,6 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:match_matching_lobby/match_matching_lobby.dart';
 import 'package:match_matching_p2p/match_matching_p2p.dart';
 
 LobbyBeacon _beacon(String name) => LobbyBeacon(
