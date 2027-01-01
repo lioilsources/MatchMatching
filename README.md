@@ -39,11 +39,12 @@ Two Flutter packages; this app is only their test bench:
 
 ```yaml
 dependencies:
-  match_matching_lobby:
-    git: {url: https://github.com/lioilsources/MatchMatching.git, path: packages/match_matching_lobby, ref: v0.2.2}
-  match_matching_p2p:
-    git: {url: https://github.com/lioilsources/MatchMatching.git, path: packages/match_matching_p2p, ref: v0.2.2}
+  match_matching_p2p: # brings and exports match_matching_lobby
+    git: {url: https://github.com/lioilsources/MatchMatching.git, path: packages/match_matching_p2p, ref: v0.2.3}
 ```
+
+Do not list `match_matching_lobby` next to it, pub cannot resolve the two
+together. A LAN-only game can depend on `match_matching_lobby` alone.
 
 ```dart
 final backend = P2pBackends.lanAndDirect(

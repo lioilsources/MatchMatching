@@ -1,7 +1,7 @@
 name: match_matching_p2p
 description: "Router-less transports for match_matching_lobby: Multipeer (iOS, macOS) and Nearby Connections (Android)."
 publish_to: 'none'
-version: 0.2.2
+version: 0.2.3
 
 environment:
   sdk: ^3.11.4
