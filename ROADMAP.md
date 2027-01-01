@@ -9,11 +9,12 @@ Rozdíl mezi plánem a skutečným stavem k **1. 1. 2027**, ověřeno proti hlav
 - Stav: aktivní (založeno 2026-07, lobby jako balíček 2026-12-30)
 - Poslední commit 2026-12-30
 - Sdílené balíčky: žádné; chybí Ol1n Pass, telemetrie, žádost o hodnocení
-- v0.2.0: plugin `match_matching_p2p` s nativním kódem, LAN a napřímo zároveň, binární zprávy, opravený Nearby beacon, CI. Na telefonech neověřeno.
+- v0.2.0: plugin `match_matching_p2p` s nativním kódem, LAN a napřímo zároveň, binární zprávy, opravený Nearby beacon, CI.
+- v0.2.1: Multipeer má vlastní typ služby `mm-direct`; dřív si ho LAN spletla s hostitelem v síti a první pokus o spojení padal. iPhone 12 mini a Mac se na v0.2.0 spojily (1. 1. 2027), zatím ne prokazatelně bez kabelu; zkouška v0.2.1 a Androidu zbývá.
 
 ## Zbývá
 
-- [ ] Hra napřímo bez wifi ve všech hrách: knihovna hotová (v0.2.0), zbývá zkouška na telefonech, pak Kittens, Mutants, Archion, Kirian v3, Rajón (`Prompts/00-PLAN-hra-naprimo.md`)
+- [ ] Hra napřímo bez wifi ve všech hrách: knihovna hotová (v0.2.1), zbývá zkouška na telefonech, pak Kittens, Mutants, Archion, Kirian v3, Rajón (`Prompts/00-PLAN-hra-naprimo.md`)
 - [ ] Zkouška na zařízeních: fáze 1 Multipeer (2–3 iOS) a fáze 2 LAN, scénáře S1–S15 nejsou zapsané ve `docs/TEST-MATRIX.md` (tabulka dvojic je prázdná) (`docs/RUNBOOK.md`)
 - [ ] Exportovat trace z obou konců každé dvojice a udělat z nich regresní fixtury (`docs/RUNBOOK.md`)
 - [ ] Nativní roury Multipeer/Nearby, oprávnění a rádio ověřit na fyzických zařízeních (README „Test“)

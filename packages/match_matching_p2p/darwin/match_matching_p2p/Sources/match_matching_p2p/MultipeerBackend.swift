@@ -23,7 +23,8 @@ import FlutterMacOS
 /// peerId as seen by Dart == MCPeerID.displayName, which we make unique by
 /// appending a short instance id ("alice#1a2b3c4d").
 public class MultipeerBackend: NSObject, FlutterPlugin, FlutterStreamHandler {
-  static let serviceType = "matchmatching"
+  /// Set by Dart (ProtocolConstants.multipeerServiceType).
+  var serviceType = "mm-direct"
 
   var methodChannel: FlutterMethodChannel?
   var eventSink: FlutterEventSink?
@@ -85,6 +86,7 @@ public class MultipeerBackend: NSObject, FlutterPlugin, FlutterStreamHandler {
     switch call.method {
     case "initialize":
       let displayName = args["displayName"] as? String ?? "?"
+      if let type = args["serviceType"] as? String { serviceType = type }
       let shortId = (args["instanceId"] as? String ?? "").prefix(8)
       initialize(displayName: Self.peerName(displayName, id: String(shortId)))
       result(nil)
@@ -145,7 +147,7 @@ public class MultipeerBackend: NSObject, FlutterPlugin, FlutterStreamHandler {
     // discoveryInfo is immutable per advertiser — restart to refresh it.
     advertiser?.stopAdvertisingPeer()
     let advertiser = MCNearbyServiceAdvertiser(
-      peer: peerID, discoveryInfo: info, serviceType: Self.serviceType)
+      peer: peerID, discoveryInfo: info, serviceType: serviceType)
     advertiser.delegate = self
     self.advertiser = advertiser
     advertiser.startAdvertisingPeer()
@@ -155,7 +157,7 @@ public class MultipeerBackend: NSObject, FlutterPlugin, FlutterStreamHandler {
   func startBrowsing() {
     guard let peerID = myPeerID else { return }
     if browser != nil { return }
-    let browser = MCNearbyServiceBrowser(peer: peerID, serviceType: Self.serviceType)
+    let browser = MCNearbyServiceBrowser(peer: peerID, serviceType: serviceType)
     browser.delegate = self
     self.browser = browser
     browser.startBrowsingForPeers()

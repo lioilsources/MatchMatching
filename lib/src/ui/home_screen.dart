@@ -20,8 +20,14 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final _nameController =
-      TextEditingController(text: Platform.localHostname.split('.').first);
+  final _nameController = TextEditingController(text: _defaultName());
+
+  /// iOS reports every device as "localhost"; the platform name says more.
+  static String _defaultName() {
+    final host = Platform.localHostname.split('.').first;
+    return host == 'localhost' ? Platform.operatingSystem : host;
+  }
+
   late List<BackendChoice> _choices;
   late BackendChoice _choice;
   PlaygroundNode? _node;

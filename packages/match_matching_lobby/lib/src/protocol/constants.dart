@@ -20,6 +20,12 @@ class ProtocolConstants {
   /// mDNS service type (also listed in NSBonjourServices on Apple platforms).
   static const String mdnsServiceType = '_matchmatching._tcp';
 
+  /// MultipeerConnectivity service type. Multipeer publishes it over Bonjour as
+  /// `_mm-direct._tcp`, with its discoveryInfo as the TXT record. It must differ
+  /// from [mdnsServiceType]: with the same name the LAN browser took the
+  /// Multipeer port for the host's TCP session port.
+  static const String multipeerServiceType = 'mm-direct';
+
   /// Multipeer/Bonjour service name: <=15 chars, lowercase, no underscores.
   static const String nativeServiceType = 'matchmatching';
 

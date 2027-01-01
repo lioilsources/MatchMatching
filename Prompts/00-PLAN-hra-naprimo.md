@@ -144,7 +144,7 @@ Každá hra jde vlastním PR a vlastní verzí. Ve všech stejně:
 ### F4: oprávnění a obchody
 
 - iOS: `NSLocalNetworkUsageDescription`, `NSBluetoothAlwaysUsageDescription`, `NSBonjourServices`
-  s `_matchmatching._tcp` **i** `._udp` (Kittens má jen `_tcp`). macOS: síť a Bluetooth v entitlements.
+  s `_matchmatching._tcp`, `_mm-direct._tcp` a `_mm-direct._udp` (Kittens má jen první). macOS: síť a Bluetooth v entitlements.
 - Android: `BLUETOOTH_SCAN/ADVERTISE/CONNECT`, `NEARBY_WIFI_DEVICES` (13+) a poloha jen do Androidu 12.
   Poloha u dětské hry (Mutants) odrazuje: na Androidu 12 a starším nabídnout napřímo až na vyžádání.
 - `docs/privacy.html` a Data safety každé hry: spojení jen mezi telefony, nic neodchází na server.

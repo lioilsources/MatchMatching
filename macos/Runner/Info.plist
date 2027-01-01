@@ -35,7 +35,8 @@
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_matchmatching._tcp</string>
-		<string>_matchmatching._udp</string>
+		<string>_mm-direct._tcp</string>
+		<string>_mm-direct._udp</string>
 	</array>
 </dict>
 </plist>
