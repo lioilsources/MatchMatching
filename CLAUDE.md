@@ -32,3 +32,4 @@ Fyzická zařízení: `docs/RUNBOOK.md` (postup) a `docs/TEST-MATRIX.md` (scén�
 ## Kam dál
 - Použití v herní appce (git závislost, `LobbyOrchestrator(lobbyKey: …)`): `README.md`
 - Protokol: `docs/PROTOCOL.md`; testy na hardwaru: `docs/RUNBOOK.md`, `docs/TEST-MATRIX.md`
+- Plán nasazení do her (hra napřímo bez wifi): `Prompts/00-PLAN-hra-naprimo.md`

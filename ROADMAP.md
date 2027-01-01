@@ -2,7 +2,7 @@
 
 Flutter hřiště a balíček `match_matching_lobby` pro P2P lobby (Multipeer, Nearby, LAN) s logem na obrazovce.
 
-Rozdíl mezi plánem a skutečným stavem k **31. 12. 2026**, ověřeno proti hlavní větvi repa. Co z repa ověřit nejde, je označené „neověřeno“.
+Rozdíl mezi plánem a skutečným stavem k **1. 1. 2027**, ověřeno proti hlavní větvi repa. Co z repa ověřit nejde, je označené „neověřeno“.
 
 ## Stav
 
@@ -12,6 +12,7 @@ Rozdíl mezi plánem a skutečným stavem k **31. 12. 2026**, ověřeno proti hl
 
 ## Zbývá
 
+- [ ] Hra napřímo bez wifi ve všech hrách: plugin s nativním kódem, oprava Nearby beaconu (chybí `lobbyKey`), LAN a napřímo zároveň, binární zprávy; pak Kittens, Mutants, Archion, Kirian v3, Rajón (`Prompts/00-PLAN-hra-naprimo.md`)
 - [ ] Zkouška na zařízeních: fáze 1 Multipeer (2–3 iOS) a fáze 2 LAN, scénáře S1–S15 nejsou zapsané ve `docs/TEST-MATRIX.md` (tabulka dvojic je prázdná) (`docs/RUNBOOK.md`)
 - [ ] Exportovat trace z obou konců každé dvojice a udělat z nich regresní fixtury (`docs/RUNBOOK.md`)
 - [ ] Nativní roury Multipeer/Nearby, oprávnění a rádio ověřit na fyzických zařízeních (README „Test“)
