@@ -40,13 +40,14 @@ Two Flutter packages; this app is only their test bench:
 ```yaml
 dependencies:
   match_matching_lobby:
-    git: {url: https://github.com/lioilsources/MatchMatching.git, path: packages/match_matching_lobby, ref: v0.2.1}
+    git: {url: https://github.com/lioilsources/MatchMatching.git, path: packages/match_matching_lobby, ref: v0.2.2}
   match_matching_p2p:
-    git: {url: https://github.com/lioilsources/MatchMatching.git, path: packages/match_matching_p2p, ref: v0.2.1}
+    git: {url: https://github.com/lioilsources/MatchMatching.git, path: packages/match_matching_p2p, ref: v0.2.2}
 ```
 
 ```dart
-final backend = P2pBackends.lanAndDirect(log: log); // Wi-Fi and direct at once
+final backend = P2pBackends.lanAndDirect(
+    log: log, timings: LobbyTimings.mobileLan); // Wi-Fi and direct at once
 final lobby = LobbyOrchestrator(
     backend: backend, identity: identity, log: log,
     lobbyKey: 'mygame', appVersion: 1, timings: LobbyTimings.mobileLan);

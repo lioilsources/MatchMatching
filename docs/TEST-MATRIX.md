@@ -75,6 +75,7 @@ wifi & BT radios on).
 |---|---|---|---|---|---|---|---|
 | iPhone (iOS 17) ↔ iPhone (iOS 18) | | | | | | | |
 | iPhone ↔ iPad | | | | | | | |
+| iPhone 12 mini (host) ↔ MacBook Pro (join), v0.2.1, 1. 1. 2027 | | | | | | ✓ one host | no cable, no Wi-Fi network; 4 runs (2× Multipeer, 2× Both), each joined on the first try, 2.6–3.1 s from the tap to the lobby, chat both ways. In Both the LAN found nothing and the log says `connecting over "multipeer"` |
 
 Apple local coop, both target shapes on this transport:
 

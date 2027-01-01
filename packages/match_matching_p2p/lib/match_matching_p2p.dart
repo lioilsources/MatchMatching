@@ -29,10 +29,15 @@ abstract final class P2pBackends {
 
   /// What a game should use: the shared network first, the direct link where
   /// the platform has one.
-  static LobbyBackend lanAndDirect({required LogBus log}) {
+  /// Pass the same [timings] as to the LobbyOrchestrator.
+  static LobbyBackend lanAndDirect({
+    required LogBus log,
+    LobbyTimings timings = const LobbyTimings(),
+  }) {
     final lan = LanBackend(
       log: log,
       mdns: BonsoirMdns(log: log),
+      timings: timings,
       ensurePlatformPermissions: !kIsWeb && _isAndroid
           ? () => acquireAndroidMulticastLock(log)
           : null,
