@@ -57,3 +57,6 @@ build/
 .flutter-plugins
 lib/**/secrets.dart
 # devconv:end
+
+# Local Apple signing team
+ios/Flutter/Signing.local.xcconfig
