@@ -60,7 +60,7 @@ jeho online verze.
 
 ## 3. Fáze
 
-### F0: web říká pravdu a prodává, co už je (repo ol1n.now)
+### F0: web říká pravdu a prodává, co už je (repo ol1n.now) – hotovo 1. 1. 2027
 
 Nečeká na knihovnu. `pages/spolu.html` a `spolu.en.html`:
 
@@ -78,7 +78,7 @@ Nečeká na knihovnu. `pages/spolu.html` a `spolu.en.html`:
 
 Hotovo, když stránka sedí s tabulkou v kapitole 2 a build webu projde.
 
-### F1: knihovna v0.2.0
+### F1: knihovna v0.2.0 – hotovo 1. 1. 2027, mimo rozpoznání vypnutého Bluetooth
 
 - **Nový plugin `packages/match_matching_p2p`** (iOS, macOS, Android) s přesunutým Swiftem a Kotlinem.
   Oddělený od `match_matching_lobby`, aby hra jen s LAN nedostala Google Play Services a oprávnění
@@ -99,7 +99,13 @@ Hotovo, když testy projdou, tag `v0.2.0` je venku a Kittens se s ním sestaví 
 
 ### F2: zkouška na telefonech (rozhoduje o dalším)
 
-2× iPhone a 2× Android, na obou stranách wifi zapnutá, ale nepřipojená. Podle `docs/RUNBOOK.md`:
+K dispozici je **1× iPhone a 1× Android** (Olin, 1. 1. 2027):
+
+- iPhone + Mac ověří Multipeer, protože ho umí i macOS. Dva iPhony spolu jsou stejná cesta.
+- Android + Android s jedním telefonem ověřit nejde. Potřeba je druhý Android od testera.
+- iPhone + Android ověří společnou wifi a hotspot.
+
+Na obou stranách wifi zapnutá, ale nepřipojená. Podle `docs/RUNBOOK.md`:
 
 - S1, S3, S4, S7, S9, S11 pro každou dvojici; výsledky a trace do `docs/`.
 - Navíc režim letadlo se zapnutým Bluetooth a wifi, hostitel na pozadí, 10 minut hry v kuse.
@@ -173,5 +179,5 @@ F4 a F5 patří ke každé hře zvlášť. Odeslání do obchodů vždy až na O
 
 ## 6. Rozhodnutí pro Olina
 
-1. Telefony na F2: jsou k dispozici 2× iPhone a 2× Android? Bez nich skončí práce po F1.
-2. Mutants: přidat i Android napřímo (dřív „jen na rozhodnutí“)? Doporučeno ano, podle zadání „do všech“.
+1. Telefony na F2: jeden iPhone a jeden Android (Olin, 1. 1. 2027).
+2. Mutants: Android napřímo **ano** (Olin, 1. 1. 2027).

@@ -26,6 +26,10 @@ class ProtocolConstants {
   /// Upper bound on a single framed message; guards against garbage lengths.
   static const int maxFrameBytes = 1 << 20;
 
+  /// First byte of a binary app message. Every other message is a JSON object
+  /// and starts with '{', so older nodes just ignore binary ones.
+  static const int binaryMarker = 0x00;
+
   static const int maxMembersDefault = 8;
 
   /// kMCSessionMaximumNumberOfPeers — verified against the iOS SDK, not

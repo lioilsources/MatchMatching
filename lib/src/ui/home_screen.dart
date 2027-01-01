@@ -190,6 +190,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   Expanded(
                     flex: 3,
                     child: DropdownButtonFormField<BackendChoice>(
+                      isExpanded: true,
                       initialValue: _choice,
                       decoration: const InputDecoration(
                         labelText: 'Backend',

@@ -20,6 +20,11 @@ class DiscoveredLobby {
 
   String get hostInstanceId => beacon.hostInstanceId;
 
+  /// Visible only over the phone-to-phone radio (Multipeer, Nearby), not on a
+  /// shared network; for a "direct" badge in the host list.
+  bool get isDirectOnly =>
+      sources.isNotEmpty && sources.every((s) => s == DiscoverySource.native);
+
   @override
   String toString() =>
       '$beacon via ${sources.map((s) => s.label).join('+')}';

@@ -4,12 +4,11 @@ import 'package:match_matching_lobby/src/backend/lan/bonsoir_mdns.dart';
 import 'package:match_matching_lobby/src/backend/lan/lan_backend.dart';
 import 'package:match_matching_lobby/src/backend/lobby_backend.dart';
 import 'package:match_matching_lobby/src/backend/loopback_backend.dart';
-import 'package:match_matching_lobby/src/backend/multipeer/multipeer_backend.dart';
-import 'package:match_matching_lobby/src/backend/nearby/nearby_backend.dart';
 import 'package:match_matching_lobby/src/core/identity.dart';
 import 'package:match_matching_lobby/src/core/log/log_bus.dart';
 import 'package:match_matching_lobby/src/orchestrator/lobby_orchestrator.dart';
 import 'package:match_matching_lobby/src/protocol/constants.dart';
+import 'package:match_matching_p2p/match_matching_p2p.dart';
 
 /// One selectable transport in the home-screen picker. M1/M2/M3 append
 /// entries here as backends land.
@@ -33,10 +32,18 @@ class BackendChoice {
 final LoopbackHub appLoopbackHub = LoopbackHub();
 
 List<BackendChoice> availableBackends() => [
-      if (Platform.isIOS)
+      if (P2pBackends.isSupported)
+        BackendChoice(
+          id: 'both',
+          label: 'Both (what the games use)',
+          description: 'LAN and phone-to-phone at once; each lobby listed once.',
+          build: (log) => P2pBackends.lanAndDirect(log: log),
+          timings: LobbyTimings.mobileLan,
+        ),
+      if (Platform.isIOS || Platform.isMacOS)
         BackendChoice(
           id: 'multipeer',
-          label: 'Multipeer (iOS local wifi)',
+          label: 'Multipeer (Apple, no wifi)',
           description: 'True P2P via AWDL/Bluetooth — needs no router at all.',
           build: (log) => MultipeerBackend(log: log),
           timings: LobbyTimings.mobileLan,
@@ -44,7 +51,7 @@ List<BackendChoice> availableBackends() => [
       if (Platform.isAndroid)
         BackendChoice(
           id: 'nearby',
-          label: 'Nearby (Android local wifi)',
+          label: 'Nearby (Android, no wifi)',
           description:
               'True P2P via Bluetooth/Wi-Fi Direct — needs no router at all.',
           build: (log) => NearbyBackend(log: log),

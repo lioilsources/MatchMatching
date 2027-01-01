@@ -30,6 +30,8 @@
 	<string>NSApplication</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>MatchMatching discovers and connects to nearby players on your local network.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>MatchMatching uses Bluetooth to find and connect to nearby players without a network.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_matchmatching._tcp</string>

@@ -246,12 +246,14 @@ them yet, and Nearby does not carry `lobbyKey` either.
   beacon for its whole lifetime. Implementations SHOULD also re-open a
   failing path's socket periodically so a path that was merely down recovers.
 
-### 6.2 iOS MultipeerConnectivity
+### 6.2 Apple MultipeerConnectivity (iOS, macOS)
 - Service type `matchmatching`.
 - Beacon fields travel in `discoveryInfo` as strings, keys:
-  `id` (hostInstanceId), `name`, `v`, `members`, `max`, `key` (optional).
+  `id` (hostInstanceId), `name`, `v`, `members`, `max`, and when set `key`
+  (lobbyKey), `av` (appVersion), `locked` (`1`).
 - peerId = `MCPeerID.displayName`, formed as `<displayName>#<instanceId
-  first 8 chars>` for uniqueness (≤63 chars).
+  first 8 chars>` for uniqueness. Limit 63 **UTF-8 bytes**, over it MCPeerID
+  raises an exception; shorten the name, never the id.
 - Session: `MCSession(encryptionPreference: .required)`; the
   `didReceiveCertificate` delegate MUST call `certificateHandler(true)`;
   invitations are auto-accepted (`invitationHandler(true, session)`).
@@ -277,14 +279,31 @@ them yet, and Nearby does not carry `lobbyKey` either.
 - Service id `matchmatching`, `Strategy.P2P_STAR`; auto-accept both sides
   (`acceptConnection` in `onConnectionInitiated`).
 - The beacon travels compactly as the advertising *endpoint name* (size
-  limited): `MM|<v>|<hostInstanceId>|<members>|<maxMembers>|<hostName>`
-  (pipes in the name replaced by `/`). Receivers ignore endpoint names not
-  starting with `MM|`.
+  limited to 131 UTF-8 bytes):
+  `M2|<v>|<hostInstanceId>|<members>|<maxMembers>|<appVersion>|<flags>|<lobbyKey>|<hostName>`
+  (`flags`: `L` = locked, otherwise empty; pipes in values replaced by `/`; the
+  host name is cut to fit). Receivers ignore names that do not start with `M2|`.
+  The older `MM|` form had no lobbyKey, so games with a key never saw it.
 - peerId = Nearby endpointId. Payloads via `Payload.fromBytes`, no framing.
-- Refresh member count = restart advertising with the new endpoint name.
+- Refresh member count = stop advertising, then start with the new endpoint name
+  (a second start alone fails with `STATUS_ALREADY_ADVERTISING`).
 - Runtime permissions by API level: 33+ `BLUETOOTH_SCAN/ADVERTISE/CONNECT`
   + `NEARBY_WIFI_DEVICES`; 31–32 the BLUETOOTH_* trio + `ACCESS_FINE_LOCATION`;
   ≤30 `ACCESS_FINE_LOCATION`. Every step of the flow is logged.
+
+### 6.4 Several transports at once
+A node may use the LAN and the direct link together (`CompositeBackend`). On the
+wire nothing changes: a host advertises on each transport, and a browser merges
+beacons with the same `hostInstanceId` into one lobby. A joiner tries the LAN
+first and the next transport on a retry. The lobby takes the strictest limits of
+its transports (Multipeer: 8 members, silent when full). Because the host relays,
+members on different transports share one lobby.
+
+### 6.5 Binary app messages
+A message whose first byte is `0x00` is an opaque app payload (the rest of the
+message), with the same rules as `data`: only between the host and one member,
+never relayed. Everything else is a JSON object and starts with `{`. Keep one
+message under 32 KB.
 
 ## 7. Platform permissions & entitlements checklist *(final at M4)*
 

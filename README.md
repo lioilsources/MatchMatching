@@ -31,28 +31,47 @@ stack and be wire-compatible. The device scenarios to record live in
 
 ## Use it in a game
 
-The lobby itself is a Flutter package in `packages/match_matching_lobby`; this
-app is only its test bench.
+Two Flutter packages; this app is only their test bench:
+
+- `packages/match_matching_lobby`: the lobby and the LAN transport, pure Dart.
+- `packages/match_matching_p2p`: play without a router, Multipeer and Nearby.
+  Brings its native code and the Android permissions with it.
 
 ```yaml
 dependencies:
   match_matching_lobby:
-    git:
-      url: https://github.com/lioilsources/MatchMatching.git
-      path: packages/match_matching_lobby
-      ref: v0.1.0
+    git: {url: https://github.com/lioilsources/MatchMatching.git, path: packages/match_matching_lobby, ref: v0.2.0}
+  match_matching_p2p:
+    git: {url: https://github.com/lioilsources/MatchMatching.git, path: packages/match_matching_p2p, ref: v0.2.0}
 ```
 
-`LobbyOrchestrator(lobbyKey: 'mygame', appVersion: 1, …)`, then `startHosting()`
-or `startJoining()` + `joinLobby(id)`, `sendAppData()` / `appData` for game
-messages and `lock()` when the game starts. The app declares the platform
-permissions (docs/PROTOCOL.md §7).
+```dart
+final backend = P2pBackends.lanAndDirect(log: log); // Wi-Fi and direct at once
+final lobby = LobbyOrchestrator(
+    backend: backend, identity: identity, log: log,
+    lobbyKey: 'mygame', appVersion: 1, timings: LobbyTimings.mobileLan);
+```
+
+Then `startHosting()` or `startJoining()` + `joinLobby(id)`, `sendAppData()` /
+`appData` for JSON and `sendAppBytes()` / `appBytes` for binary messages, and
+`lock()` when the game starts. `DiscoveredLobby.isDirectOnly` tells a direct
+host from one on the Wi-Fi; `CompositeBackend.unavailable` says which transport
+was refused its permissions. Start the lobby only after the player taps
+"Play together": that is when the system asks for permissions.
+
+The app itself declares, on iOS and macOS, `NSLocalNetworkUsageDescription`,
+`NSBluetoothAlwaysUsageDescription` and `NSBonjourServices` with both
+`_matchmatching._tcp` and `_matchmatching._udp`; the macOS sandbox also needs
+`network.client`, `network.server` and `device.bluetooth`.
+
+iPhone and Android cannot connect directly to each other: a mixed group needs a
+shared Wi-Fi or a hotspot.
 
 ## Transports
 
 | Backend | Platforms | Discovery | Needs router? |
 |---|---|---|---|
-| **Multipeer** | iOS | MultipeerConnectivity (AWDL/BT) | no |
+| **Multipeer** | iOS, macOS | MultipeerConnectivity (AWDL/BT) | no |
 | **Nearby** | Android | Nearby Connections, P2P_STAR (BT/Wi-Fi Direct) | no |
 | **LAN** | all 5 | UDP loopback + broadcast + multicast **and** mDNS in parallel — the log shows which path actually delivered | same network |
 | **Loopback** | all | in-process hub (`+ bot` button spawns extra nodes) | – |

@@ -37,6 +37,8 @@ dependencies:
   share_plus: ^13.2.0
   match_matching_lobby:
     path: packages/match_matching_lobby
+  match_matching_p2p:
+    path: packages/match_matching_p2p
 
 dev_dependencies:
   flutter_test:

@@ -1,20 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
-import '../../core/identity.dart';
-import '../../core/log/log_bus.dart';
-import '../../protocol/beacon.dart';
-import '../../protocol/constants.dart';
-import '../backend_event.dart';
-import '../lobby_backend.dart';
+import 'package:match_matching_lobby/backend.dart';
 
 /// Android Nearby Connections (P2P_STAR) via a hand-rolled platform channel
 /// — true P2P, no router needed. The Kotlin side
 /// (android/.../NearbyBackend.kt) is a dumb pipe.
 ///
 /// The beacon travels as the Nearby *endpoint name*, compactly encoded
-/// (endpoint names are size-limited): `MM|v|hostInstanceId|members|max|name`.
+/// (endpoint names are size-limited); see [encodeEndpointName].
 class NearbyBackend implements LobbyBackend {
   NearbyBackend({required this.log});
 
@@ -31,32 +27,58 @@ class NearbyBackend implements LobbyBackend {
 
   @override
   BackendCapabilities get capabilities =>
-      const BackendCapabilities(needsPermissions: true);
+      const BackendCapabilities(
+        needsPermissions: true,
+        // A new endpoint name means stopping and starting the advertiser.
+        advertiseRefreshIsDisruptive: true,
+      );
 
   @override
   Stream<BackendEvent> get events => _out.stream;
 
-  static String encodeEndpointName(LobbyBeacon beacon) => [
-        'MM',
-        '${beacon.protocolVersion}',
-        beacon.hostInstanceId,
-        '${beacon.members}',
-        '${beacon.maxMembers}',
-        beacon.hostName.replaceAll('|', '/'),
-      ].join('|');
+  /// Nearby rejects endpoint names over 131 bytes.
+  static const maxEndpointNameBytes = 131;
+
+  /// `M2|v|hostInstanceId|members|max|appVersion|flags|key|name`. The host
+  /// name comes last and is the only part that may be shortened.
+  static String encodeEndpointName(LobbyBeacon beacon) {
+    String clean(String s) => s.replaceAll('|', '/');
+    final head = [
+      'M2',
+      '${beacon.protocolVersion}',
+      beacon.hostInstanceId,
+      '${beacon.members}',
+      '${beacon.maxMembers}',
+      '${beacon.appVersion}',
+      beacon.locked ? 'L' : '',
+      clean(beacon.lobbyKey),
+      '',
+    ].join('|');
+    final room = maxEndpointNameBytes - utf8.encode(head).length;
+    final name = StringBuffer();
+    var used = 0;
+    for (final rune in clean(beacon.hostName).runes) {
+      final char = String.fromCharCode(rune);
+      used += utf8.encode(char).length;
+      if (used > room) break;
+      name.write(char);
+    }
+    return '$head$name';
+  }
 
   static LobbyBeacon? decodeEndpointName(String name) {
     final parts = name.split('|');
-    if (parts.length < 6 || parts[0] != 'MM') return null;
-    final id = parts[2];
-    if (id.isEmpty) return null;
+    if (parts.length != 9 || parts[0] != 'M2' || parts[2].isEmpty) return null;
     return LobbyBeacon(
       protocolVersion: int.tryParse(parts[1]) ?? 0,
-      hostInstanceId: id,
-      hostName: parts.sublist(5).join('|'),
+      hostInstanceId: parts[2],
       members: int.tryParse(parts[3]) ?? 1,
       maxMembers:
           int.tryParse(parts[4]) ?? ProtocolConstants.maxMembersDefault,
+      appVersion: int.tryParse(parts[5]) ?? 0,
+      locked: parts[6] == 'L',
+      lobbyKey: parts[7],
+      hostName: parts[8],
     );
   }
 
