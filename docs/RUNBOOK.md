@@ -29,6 +29,13 @@ and an exported trace from **both** ends (share button → *Share trace
 
 ---
 
+## Signing on iOS
+
+The Apple team is not in the repo. Put `DEVELOPMENT_TEAM = <your team id>` into
+`ios/Flutter/Signing.local.xcconfig` (gitignored) before running on an iPhone.
+
+---
+
 ## Phase 0 — regression on this machine (~3 min, before every session)
 
 ```sh
